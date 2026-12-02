@@ -8,14 +8,18 @@ settings:
         signing_secret_help: "Controleert dat verzoeken van Slack komen. Versleuteld opgeslagen."
         team_id: "Werkruimte-ID"
         team_id_help: "T…; verzoeken uit andere werkruimtes worden geweigerd. \"Verbinding testen\" vult het in."
+        team_name: "Werkruimtenaam"
+        team_name_help: "Ingevuld door \"Verbinding testen\" vanuit Slack; alleen-lezen."
         allow_email_lookup: "\"Vind mij via e-mail\" toestaan"
         allow_email_lookup_help: "Stuurt het e-mailadres van het lid naar Slack (users.lookupByEmail) om de Slack-ID te vinden. Vermeld dit in je privacyverklaring."
         test_connection: "Verbinding testen"
         notice_off: "Slack is niet geconfigureerd: sla een bot-token en een ondertekeningsgeheim op."
         notice_no_team: "De werkruimte-ID ontbreekt: klikken worden geweigerd tot die is ingesteld (\"Verbinding testen\" vult hem in)."
+        notice_host_store: "Deze gegevens zijn de standaardinstallatie. De app verwijderen of het token intrekken in Slack wist ze niet: verwijder hier het opgeslagen bot-token om de verbinding te verbreken."
 flash:
     test_rate_limited: "Te veel verbindingstests. Probeer het later opnieuw."
     test_failed: "Slack weigerde de verbindingstest: %error%."
+    test_team_mismatch: "Het bot-token hoort bij %team% (%team_id%), niet bij de opgeslagen werkruimte-ID %expected%. Er is niets bijgewerkt: controleer het token of de werkruimte-ID."
     test_ok: "Verbonden met %team% (%team_id%) als %bot%."
 link:
     card:
@@ -87,6 +91,7 @@ install:
         invalid_grant: "Slack gaf geen bruikbare botinstallatie terug. Installeer opnieuw."
         not_allowed: "Je mag Slack hier niet meer installeren."
         own_app_installed: "Deze workspace is al verbonden via een eigen Slack-app. Verwijder die verbinding voordat je \"Toevoegen aan Slack\" gebruikt."
+        default_installation: "Deze workspace is al verbonden als de standaard Slack-installatie van deze site. Verwijder het bot-token in de Slack-instellingen voordat je \"Toevoegen aan Slack\" gebruikt."
 link_click:
     page_title: "Je Slack-account koppelen"
     title: "%name% in %team% koppelen?"

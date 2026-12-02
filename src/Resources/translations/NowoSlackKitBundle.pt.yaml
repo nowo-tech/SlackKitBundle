@@ -8,14 +8,18 @@ settings:
         signing_secret_help: "Verifica que os pedidos vêm do Slack. Guardado cifrado."
         team_id: "ID do espaço de trabalho"
         team_id_help: "T…; os pedidos de qualquer outro espaço de trabalho são recusados. «Testar ligação» preenche-o."
+        team_name: "Nome do espaço de trabalho"
+        team_name_help: "Preenchido por «Testar ligação» a partir do Slack; só de leitura."
         allow_email_lookup: "Permitir «Encontrar-me por e-mail»"
         allow_email_lookup_help: "Envia o e-mail do membro ao Slack (users.lookupByEmail) para encontrar o seu ID do Slack. Mencione-o no seu aviso de privacidade."
         test_connection: "Testar ligação"
         notice_off: "O Slack não está configurado: guarde um token do bot e um segredo de assinatura."
         notice_no_team: "Falta o ID do espaço de trabalho: os cliques são recusados até estar definido («Testar ligação» preenche-o)."
+        notice_host_store: "Estas credenciais são a instalação predefinida. Desinstalar a app ou revogar o seu token no Slack não as apaga: remova aqui o token do bot guardado para desligar."
 flash:
     test_rate_limited: "Demasiados testes de ligação. Tente mais tarde."
     test_failed: "O Slack recusou o teste de ligação: %error%."
+    test_team_mismatch: "O token do bot pertence a %team% (%team_id%), não ao ID do espaço de trabalho guardado %expected%. Nada foi atualizado: verifique o token ou o ID do espaço de trabalho."
     test_ok: "Ligado a %team% (%team_id%) como %bot%."
 link:
     card:
@@ -87,6 +91,7 @@ install:
         invalid_grant: "O Slack não devolveu uma instalação de bot utilizável. Instale novamente."
         not_allowed: "Já não tem permissão para instalar o Slack aqui."
         own_app_installed: "Este espaço de trabalho já está ligado através da sua própria app do Slack. Remova essa ligação antes de usar \"Adicionar ao Slack\"."
+        default_installation: "Este espaço de trabalho já está ligado como a instalação predefinida do Slack deste site. Remova o token do bot nas definições do Slack antes de usar \"Adicionar ao Slack\"."
 link_click:
     page_title: "Ligar a sua conta do Slack"
     title: "Ligar %name% em %team%?"

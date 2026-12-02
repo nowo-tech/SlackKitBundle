@@ -8,14 +8,18 @@ settings:
         signing_secret_help: "Verifica che le richieste provengano da Slack. Salvato cifrato."
         team_id: "ID dell'area di lavoro"
         team_id_help: "T…; le richieste da altre aree di lavoro vengono rifiutate. «Prova connessione» lo compila."
+        team_name: "Nome dell'area di lavoro"
+        team_name_help: "Compilato da «Prova connessione» da Slack; sola lettura."
         allow_email_lookup: "Consenti «Trovami per e-mail»"
         allow_email_lookup_help: "Invia l'e-mail del membro a Slack (users.lookupByEmail) per trovarne l'ID Slack. Indicalo nell'informativa privacy."
         test_connection: "Prova connessione"
         notice_off: "Slack non è configurato: salva un token del bot e un segreto di firma."
         notice_no_team: "Manca l'ID dell'area di lavoro: i clic vengono rifiutati finché non è impostato («Prova connessione» lo compila)."
+        notice_host_store: "Queste credenziali sono l'installazione predefinita. Disinstallare l'app o revocarne il token in Slack non le cancella: rimuovi qui il token del bot salvato per disconnetterti."
 flash:
     test_rate_limited: "Troppi test di connessione. Riprova più tardi."
     test_failed: "Slack ha rifiutato il test di connessione: %error%."
+    test_team_mismatch: "Il token del bot appartiene a %team% (%team_id%), non all'ID dell'area di lavoro salvato %expected%. Non è stato aggiornato nulla: controlla il token o l'ID dell'area di lavoro."
     test_ok: "Connesso a %team% (%team_id%) come %bot%."
 link:
     card:
@@ -87,6 +91,7 @@ install:
         invalid_grant: "Slack non ha restituito un'installazione del bot utilizzabile. Reinstalla."
         not_allowed: "Non sei più autorizzato a installare Slack qui."
         own_app_installed: "Questo workspace è già collegato tramite la propria app Slack. Rimuovi quel collegamento prima di usare \"Aggiungi a Slack\"."
+        default_installation: "Questo workspace è già collegato come installazione Slack predefinita di questo sito. Rimuovi il suo token del bot nelle impostazioni di Slack prima di usare \"Aggiungi a Slack\"."
 link_click:
     page_title: "Collega il tuo account Slack"
     title: "Collegare %name% in %team%?"

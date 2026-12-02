@@ -197,6 +197,9 @@ final readonly class InstallController
         $existing = $key instanceof SlackInstallationKey && $existing instanceof SlackInstallation && $key->admits($existing) ? $existing : null;
         // PZ-L2: own-app and distributed installations of one workspace share its key; never replace an active own app.
         $refusal ??= $existing instanceof SlackInstallation && !$existing->isRevoked() && $existing->signingSecret instanceof SlackSecret ? 'own_app_installed' : null;
+        // Audit ZHG-L1: the default installation (stored without a workspace, e.g. the settings section a host store
+        // keeps with credentials.settings_section: true) is entered by an administrator; a grant never shadows it.
+        $refusal ??= $existing instanceof SlackInstallation && !$existing->key->team instanceof SlackTeamId ? 'default_installation' : null;
         if ($refusal !== null || !$key instanceof SlackInstallationKey || !$grant->team instanceof SlackTeamId || !$grant->botToken instanceof SlackSecret) {
             $this->logger->warning('Slack install refused.', ['app' => $app, 'reason' => $refusal ?? 'invalid_grant']);
 

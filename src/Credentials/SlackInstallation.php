@@ -144,6 +144,14 @@ final readonly class SlackInstallation
     }
 
     /**
+     * The same installation with the workspace name an `auth.test` reported (Test connection, 1.8).
+     */
+    public function withTeamName(?string $teamName): self
+    {
+        return new self($this->key, $this->botToken, $this->teamId, $this->allowEmailLookup, $this->botUserId, $this->revokedAt, $this->enterpriseId, $this->appId, $teamName, $this->scopes, $this->installerUserId, $this->installedAt, $this->refreshToken, $this->tokenExpiresAt, $this->revokedReason, $this->signingSecret, $this->allowUnverifiedLinkConfirm);
+    }
+
+    /**
      * The same installation with the workspace and bot user an `auth.test` reported (Test connection).
      */
     public function withWorkspace(SlackTeamId $team, ?string $botUserId): self

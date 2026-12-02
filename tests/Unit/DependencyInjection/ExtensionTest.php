@@ -28,6 +28,7 @@ use Nowo\SlackKitBundle\Linking\AccountLinker;
 use Nowo\SlackKitBundle\Notifier\SlackKitTransportFactory;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
+use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -45,6 +46,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Notifier\Transport\TransportFactoryInterface;
 use Throwable;
 
+use function array_slice;
 use function is_array;
 
 final class ExtensionTest extends TestCase
@@ -136,6 +138,41 @@ final class ExtensionTest extends TestCase
         self::assertSame('cache.app', (string) $service->getDefinition('nowo_slack_kit.linking.confirmation_per_target.storage')->getArgument(0));
     }
 
+    public function testHostStoreKeepsTheSettingsSectionWhenAsked(): void
+    {
+        $default = $this->load(['credentials' => ['store' => 'app.slack_store']]);
+        self::assertFalse($default->hasDefinition(SlackSettingsSection::class), 'off by default: 1.7 wiring');
+        self::assertFalse($default->hasDefinition(TestConnectionController::class));
+        self::assertFalse($default->hasDefinition(SlackSettingsSectionInstallation::class));
+        $off = $this->load(['credentials' => ['store' => 'app.slack_store', 'settings_section' => false]]);
+        self::assertFalse($off->hasDefinition(SlackSettingsSection::class));
+        $own = $this->load(['credentials' => ['settings_section' => false]]);
+        self::assertSame('slack', $own->getDefinition(SlackSettingsSection::class)->getArgument(0), 'false is the default section name');
+        self::assertSame([false, 'default'], array_slice($own->getDefinition(SlackSettingsSection::class)->getArguments(), 7), 'no host store notice; default_app (ZHG-L2)');
+        self::assertSame('default', $own->getDefinition(TestConnectionController::class)->getArgument(9));
+
+        $host = $this->load(['credentials' => ['store' => 'app.slack_store', 'settings_section' => true], 'default_app' => 'beacon', 'apps' => ['beacon' => []]]);
+        self::assertSame('app.slack_store', (string) $host->getAlias(SlackInstallationStoreInterface::class));
+        $section = $host->getDefinition(SlackSettingsSection::class);
+        self::assertSame('slack', $section->getArgument(0));
+        self::assertSame(SlackInstallationStoreInterface::class, (string) $section->getArgument(1));
+        self::assertTrue($section->getArgument(5), 'Test connection');
+        self::assertTrue($section->getArgument(7), 'host store notice');
+        self::assertSame('beacon', $section->getArgument(8));
+        self::assertSame('beacon', $host->getDefinition(TestConnectionController::class)->getArgument(9));
+        self::assertTrue($host->hasDefinition(TestConnectionController::class));
+        self::assertSame(SlackInstallationStoreInterface::class, (string) $host->getDefinition(TestConnectionController::class)->getArgument(3));
+        $reader = $host->getDefinition(SlackSettingsSectionInstallation::class);
+        self::assertTrue($reader->isPublic());
+        self::assertSame(InstanceSettingsInterface::class, (string) $reader->getArgument(0));
+        self::assertSame(['slack', 'beacon'], [$reader->getArgument(1), $reader->getArgument(2)]);
+        self::assertSame([['channel' => 'slack']], $reader->getTag('monolog.logger'));
+
+        $noTest = $this->load(['credentials' => ['store' => 'app.slack_store', 'settings_section' => true], 'test_connection' => ['enabled' => false]]);
+        self::assertTrue($noTest->hasDefinition(SlackSettingsSection::class));
+        self::assertFalse($noTest->hasDefinition(TestConnectionController::class));
+    }
+
     public function testLinkingLimiterCachePool(): void
     {
         $container = $this->load(['linking' => ['enabled' => true, 'identity_store' => 'app.ids', 'account_resolver' => 'app.accounts', 'rate_limiter_cache_pool' => '@cache.rate_limiter']]);
@@ -164,6 +201,9 @@ final class ExtensionTest extends TestCase
         yield 'instance settings missing' => [[], LogicException::class, ['Nope\\Missing']];
         yield 'async without messenger' => [['ingress' => ['async' => true]], LogicException::class, [1 => 'Nope\\Missing']];
         yield 'notifier missing' => [['notifier' => ['enabled' => true]], LogicException::class, [2 => 'Nope\\Missing']];
+        yield 'host section with the instance_settings store' => [['credentials' => ['settings_section' => true]], InvalidConfigurationException::class];
+        yield 'host section with the memory store' => [['credentials' => ['store' => 'memory', 'settings_section' => true], 'ingress' => ['enabled' => false]], InvalidConfigurationException::class];
+        yield 'host section without instance settings' => [['credentials' => ['store' => 'app.slack_store', 'settings_section' => true]], LogicException::class, ['Nope\\Missing']];
     }
 
     /**

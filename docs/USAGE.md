@@ -19,6 +19,7 @@
   - [Linker API](#linker-api)
 - [Identities per workspace and linking from a click (1.4)](#identities-per-workspace-and-linking-from-a-click-14)
 - [Settings section and Test connection](#settings-section-and-test-connection)
+  - [A host store with the settings section (1.8)](#a-host-store-with-the-settings-section-18)
 - [Installation stores](#installation-stores)
   - [Testing your installation store](#testing-your-installation-store)
 - [Several workspaces (1.3)](#several-workspaces-13)
@@ -447,9 +448,82 @@ Never build an actor from a raw payload or from `event.user`: the only actor is 
 With `credentials.store: instance_settings` the InstanceSettings admin gets a **Slack** section: bot token (`xoxb-`
 only; user, app-level and refresh tokens are refused), signing secret, workspace id, *Allow "Find me by e-mail"*.
 Secrets are stored encrypted and never rendered back. The intro shows the Interactivity URL to paste into the Slack
-app. *Test connection* (once a token is stored) runs `auth.test`, shows the workspace and bot user, and fills an empty
-workspace id. Notices: *not configured* and *workspace id missing*; add your own by implementing
+app. *Test connection* (once a token is stored) runs `auth.test`, shows the workspace and bot user, fills an empty
+workspace id and (1.8) stores the workspace name in the read-only *Workspace name* field on every success; the default
+installation returns it as `teamName` (null until the first successful test). Notices: *not configured* and *workspace id missing*; add your own by implementing
 `SlackSettingsNoticeProviderInterface` (autoconfigured).
+
+### A host store with the settings section (1.8)
+
+A host with its own `SlackInstallationStoreInterface` (for "Add to Slack" and several workspaces) can keep the
+**Slack** section and *Test connection* for its default installation with `credentials.settings_section: true`
+([CONFIGURATION.md](CONFIGURATION.md#settings_section); requires `nowo-tech/instance-settings-bundle`). The bundle then
+registers `SlackSettingsSectionInstallation`; inject it and delegate the default installation to it:
+
+```php
+use DateTimeImmutable;
+use Nowo\SlackKitBundle\Credentials\SlackInstallation;
+use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
+use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
+use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
+
+final readonly class SlackInstallationStore implements SlackInstallationStoreInterface
+{
+    public function __construct(
+        private SlackSettingsSectionInstallation $section,   // the InstanceSettings "slack" section
+        private SlackInstallationRepository $rows,           // your own encrypted storage ("Add to Slack")
+    ) {
+    }
+
+    public function find(SlackInstallationKey $key): ?SlackInstallation
+    {
+        return $this->section->handles($key) ? $this->section->find($key) : $this->rows->find($key);
+    }
+
+    public function findSigningSecret(string $app): ?SlackSecret
+    {
+        return $this->section->findSigningSecret($app) ?? $this->rows->findSigningSecret($app);
+    }
+
+    public function save(SlackInstallation $installation): void
+    {
+        if (!$this->section->save($installation)) {      // true: the workspace id Test connection found
+            $this->rows->save($installation);
+        }
+    }
+
+    public function markRevoked(SlackInstallationKey $key, DateTimeImmutable $at): void
+    {
+        if (!$this->section->markRevoked($key, $at)) {   // true: refused, the section is kept
+            $this->rows->markRevoked($key, $at);
+        }
+    }
+}
+```
+
+- **Which installation is the default**: `handles($key)` — the default app (`default_app`) with no workspace in the key,
+  or with the workspace stored in the section (`team_id`) **while the section holds a bot token**. A section with a
+  workspace id but no token never claims that workspace, so your own row answers for it. Everything else is yours.
+- **Secrets** stay encrypted in InstanceSettings and write-only in the admin form; the helper returns `SlackSecret`
+  objects and memoises nothing, so a FrankenPHP worker (kernel reset off) reads the current values on every call.
+- ***Test connection*** runs `auth.test` with the bot token your store returns for `new SlackInstallationKey($defaultApp)`
+  (the configured `default_app`), shows the workspace and bot names, and saves the workspace id and name through your
+  `save()`. When the token belongs to another workspace than a saved `team_id`, it shows a warning and changes nothing.
+- **Uninstall / `tokens_revoked`** of the default installation: `markRevoked()` **refuses** to clear the section. It
+  logs a warning on the `slack` channel (app, workspace, time; never a secret), `SlackInstallationRevokedEvent` is
+  still dispatched, and the section shows that an uninstall does not clear it. To disconnect, an administrator removes
+  the saved bot token in the section (InstanceSettings' "Remove the saved value"). Until then Slack refuses the dead
+  token (`SlackInstallationUnhealthyEvent`, failing *Test connection*).
+- **The default installation is never marked revoked.** Each later `app_uninstalled` / `tokens_revoked` for it logs and
+  dispatches `SlackInstallationRevokedEvent` again (make your listener idempotent), and the ingress workspace check
+  keeps accepting requests from that workspace until the bot token is removed (once it is, `handles()` no longer claims
+  the workspace and your own storage answers).
+- **Other installations**: test them with `SlackApiClientInterface::authTest($key)` from your own page; the bundle adds
+  no method to `SlackInstallationStoreInterface`.
+- "Add to Slack" of the default app into the workspace of the default installation is **refused**
+  (`install.refused.default_installation`): the grant would be shadowed by the section. Remove the section's bot token
+  first (then `handles()` no longer claims the workspace and the grant goes to your storage), or install another app.
 
 ## Installation stores
 
@@ -486,6 +560,9 @@ final class DoctrineSlackStoreContractTest extends SlackInstallationStoreContrac
 It checks that `find()` returns `SlackSecret` objects, that reads are scoped to the key, that `markRevoked()` is
 idempotent and leaves no usable installation, and, when `rawStorage()` returns the backend contents, that no secret
 is stored in clear. The bundle runs it against `InMemoryInstallationStore` and `InstanceSettingsInstallationStore`.
+With `credentials.settings_section: true` the default installation is never revoked (see
+[above](#a-host-store-with-the-settings-section-18)), so the "revoked is never usable" check fails for it by design: run
+the contract test against your own storage (seed `self::TEAM` there, no section) rather than through the section.
 
 ## Several workspaces (1.3)
 
@@ -663,7 +740,8 @@ scopes either.
 With `ingress.events_enabled`, `app_uninstalled` and `tokens_revoked` (naming the installation's bot) call
 `markRevoked()` once and dispatch `SlackInstallationRevokedEvent` with the installation's `bindings`; mark their
 destinations broken and notify their admins. Later requests from that workspace are refused (403) until it is
-installed again.
+installed again. With `credentials.settings_section: true` the default installation is
+the exception: its section is never cleared ([above](#a-host-store-with-the-settings-section-18)).
 
 ## Updating the clicked message (1.3)
 

@@ -9,6 +9,7 @@ security switches must be literal booleans (REQ-SF-006).
 - [api](#api)
 - [apps and default_app](#apps-and-default_app)
 - [credentials](#credentials)
+  - [settings_section](#settings_section)
 - [installations](#installations)
 - [ingress](#ingress)
   - [Lock DSN with a fallback](#lock-dsn-with-a-fallback)
@@ -62,7 +63,7 @@ nowo_slack_kit:
 
     credentials:
         store: instance_settings      # instance_settings | memory (tests / demos only) | <service id implementing SlackInstallationStoreInterface>
-        settings_section: slack
+        settings_section: slack       # instance_settings: section name | host store: true keeps the Slack section (1.8), false/name: none
 
     ingress:
         enabled: true
@@ -143,12 +144,31 @@ named app.
 
 | `store` | Behaviour |
 | --- | --- |
-| `instance_settings` (default) | `InstanceSettingsInstallationStore`: one app, one installation, section `settings_section` (default `slack`) with `bot_token` (secret), `signing_secret` (secret), `team_id`, `allow_email_lookup`. Requires `nowo-tech/instance-settings-bundle`; enables the **Slack** settings section and *Test connection* |
+| `instance_settings` (default) | `InstanceSettingsInstallationStore`: one app, one installation, section `settings_section` (default `slack`) with `bot_token` (secret), `signing_secret` (secret), `team_id`, `allow_email_lookup` and (1.8) the read-only `team_name` filled by *Test connection*. Requires `nowo-tech/instance-settings-bundle`; enables the **Slack** settings section and *Test connection* |
 | `memory` | `InMemoryInstallationStore`: tests and demos only, **never in production** (the build fails outside `kernel.debug` and the `test` env); back to its initial state at every request, Messenger message and outermost console command, and on `kernel.reset` |
 | any other string | The service id of your `SlackInstallationStoreInterface` (multi-tenant hosts) |
 
 The store contract (encryption at rest, scoped reads, idempotent `markRevoked()`) is in
 [SECURITY.md](SECURITY.md#installation-store-contract).
+
+### settings_section
+
+| `store` | `settings_section` | Result |
+| --- | --- | --- |
+| `instance_settings` | a name (default `slack`) or `false` (= `slack`) | The section of that name, as in 1.7 |
+| `instance_settings` or `memory` | `true` | **Build error**: the option is for a host store (`instance_settings` always has the section; `memory` has none) |
+| host service id | a name or `false` (default) | No settings section, no *Test connection* (1.7 behaviour, byte-identical) |
+| host service id | `true` (1.8) | The **Slack** section (named `slack`: `bot_token` and `signing_secret` encrypted and write-only, `team_id`, `allow_email_lookup`) and *Test connection* stay registered as the host store's **default installation**. Requires `nowo-tech/instance-settings-bundle` (the build fails with a clear message without it) |
+
+With `true`, the bundle registers `Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation` (public,
+autowirable). Your store learns which installation is the default by asking it: `handles($key)` is true for the
+default app with no workspace, or in the section's workspace while the section holds a bot token; delegate `find()`, `findSigningSecret()`, `save()` and
+`markRevoked()` for those keys ([USAGE.md](USAGE.md#a-host-store-with-the-settings-section-18)). *Test connection* runs
+`auth.test` with the default installation's bot token read through your store and saves the workspace id it finds back
+into the section through `save()`. Uninstalling or revoking the default installation never clears the section: the
+helper refuses (warning on the `slack` channel); an administrator removes the bot token explicitly in the section.
+"Add to Slack" and other installations stay in your own storage; "Add to Slack" into the workspace of the default
+installation is refused (`default_installation`) until its bot token is removed.
 
 ## installations
 
@@ -380,8 +400,9 @@ to `allowUnverifiedLinkConfirm`).
 ## test_connection
 
 The *Test connection* action of the settings section (`POST {ui.prefix}/settings/test-connection`, CSRF,
-InstanceSettings access checker) calls `auth.test`, flashes the workspace and bot user and fills `team_id` when it is
-empty. Rate limited per user.
+InstanceSettings access checker) calls `auth.test`, flashes the workspace and bot user, fills `team_id` when it is
+empty and (1.8) stores the workspace name in `team_name` on every success (a failure changes nothing). Rate limited per user. Registered with the `instance_settings` store, and with a host store when
+`credentials.settings_section: true`.
 
 ## rate_limit
 
@@ -427,7 +448,8 @@ The container build fails when:
 - `default_app` is not a key of `apps`;
 - `linking.enabled` without `identity_store` and `account_resolver`;
 - `ingress.async` without `symfony/messenger`, `notifier.enabled` without `symfony/notifier`,
-  `credentials.store: instance_settings` without InstanceSettingsBundle;
+  `credentials.store: instance_settings` or `credentials.settings_section: true` without InstanceSettingsBundle;
+- `credentials.settings_section: true` with the `instance_settings` or `memory` store;
 - `legacy_value_key` without `legacy_until` and `legacy_action_map`, a literal `legacy_until` that is not a strict
   UTC instant (`2026-12-05T00:00:00Z`), or a `legacy_action_map` target `nowo_slack_kit.link.confirm`;
 - the replay lock factory (`ingress.replay_lock_factory`) does not exist, or, while `kernel.debug` is false outside

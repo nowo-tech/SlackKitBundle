@@ -84,6 +84,28 @@ final class StoresTest extends TestCase
         $store->markRevoked(SlackInstallationKey::default(), new DateTimeImmutable());
     }
 
+    public function testInstanceSettingsStoreKeepsTheWorkspaceName(): void
+    {
+        $settings = new FakeInstanceSettings(['slack.team_id' => Fake::TEAM], ['slack.bot_token' => Fake::TOKEN]);
+        $store    = new InstanceSettingsInstallationStore($settings);
+        self::assertNull($store->find(SlackInstallationKey::default())?->teamName, 'a section saved before 1.8 has no name');
+        $settings->values['slack.team_name'] = '';
+        self::assertNull($store->find(SlackInstallationKey::default())?->teamName);
+
+        $installation = $store->find(SlackInstallationKey::default());
+        self::assertNotNull($installation);
+        $store->save($installation->withTeamName('Acme workspace'));
+        self::assertSame('Acme workspace', $settings->values['slack.team_name']);
+        self::assertSame('Acme workspace', $store->find(SlackInstallationKey::default())?->teamName);
+
+        $store->save(new SlackInstallation(SlackInstallationKey::default(), $installation->botToken, teamName: str_repeat('n', 300)));
+        self::assertSame(255, mb_strlen((string) $settings->values['slack.team_name']));
+        self::assertSame(Fake::TEAM, $settings->values['slack.team_id']);
+
+        $store->save(new SlackInstallation(SlackInstallationKey::default(), $installation->botToken, teamName: ''));
+        self::assertSame(str_repeat('n', 255), $settings->values['slack.team_name'], 'an empty name is not stored');
+    }
+
     public function testInstanceSettingsStoreIgnoresMalformedTokens(): void
     {
         $store = new InstanceSettingsInstallationStore(new FakeInstanceSettings([], ['slack.bot_token' => 'xoxp-user-token-not-real']));

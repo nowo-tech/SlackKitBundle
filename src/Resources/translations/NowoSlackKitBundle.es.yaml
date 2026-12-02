@@ -8,14 +8,18 @@ settings:
         signing_secret_help: "Verifica que las peticiones vienen de Slack. Se guarda cifrado."
         team_id: "ID del espacio de trabajo"
         team_id_help: "T…; se rechazan las peticiones de cualquier otro espacio de trabajo. «Probar conexión» lo rellena."
+        team_name: "Nombre del espacio de trabajo"
+        team_name_help: "Lo rellena «Probar conexión» desde Slack; solo lectura."
         allow_email_lookup: "Permitir «Buscarme por e-mail»"
         allow_email_lookup_help: "Envía el e-mail del miembro a Slack (users.lookupByEmail) para encontrar su ID de Slack. Menciónalo en tu aviso de privacidad."
         test_connection: "Probar conexión"
         notice_off: "Slack no está configurado: guarda un token del bot y un secreto de firma."
         notice_no_team: "Falta el ID del espacio de trabajo: se rechazan los clics hasta que se configure («Probar conexión» lo rellena)."
+        notice_host_store: "Estas credenciales son la instalación predeterminada. Desinstalar la app o revocar su token en Slack no las borra: elimina aquí el token del bot guardado para desconectar."
 flash:
     test_rate_limited: "Demasiadas pruebas de conexión. Inténtalo más tarde."
     test_failed: "Slack rechazó la prueba de conexión: %error%."
+    test_team_mismatch: "El token del bot pertenece a %team% (%team_id%), no al ID del espacio de trabajo guardado %expected%. No se ha actualizado nada: revisa el token o el ID del espacio de trabajo."
     test_ok: "Conectado a %team% (%team_id%) como %bot%."
 link:
     card:
@@ -87,6 +91,7 @@ install:
         invalid_grant: "Slack no devolvió una instalación de bot utilizable. Vuelve a instalarla."
         not_allowed: "Ya no tienes permiso para instalar Slack aquí."
         own_app_installed: "Este espacio de trabajo ya está conectado mediante su propia app de Slack. Elimina esa conexión antes de usar \"Añadir a Slack\"."
+        default_installation: "Este espacio de trabajo ya está conectado como la instalación de Slack predeterminada de este sitio. Elimina su token del bot en los ajustes de Slack antes de usar \"Añadir a Slack\"."
 link_click:
     page_title: "Vincula tu cuenta de Slack"
     title: "¿Vincular a %name% en %team%?"

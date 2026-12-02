@@ -29,7 +29,9 @@ use function hash;
 
 /**
  * *Test connection* of the Slack settings section: POST only, the InstanceSettings access checker for the section, a
- * valid CSRF token and a per-user rate limit, then `auth.test`. Fills the workspace id when it is empty. Never shows
+ * valid CSRF token and a per-user rate limit, then `auth.test`. Fills the workspace id when it is empty and (1.8)
+ * refreshes the workspace name on every success (a failed test, or a token of another workspace than the saved id,
+ * changes nothing). Never shows
  * the token. The route exists only through the `nowo_slack_kit` route loader.
  */
 final readonly class TestConnectionController
@@ -52,6 +54,7 @@ final readonly class TestConnectionController
      * @param string $section settings section name
      * @param TokenStorageInterface|null $tokens security token storage
      * @param TranslatorInterface|null $translator translator of the flash messages
+     * @param string $defaultApp configured `default_app` (audit ZHG-L2: the installation tested)
      */
     public function __construct(
         private InstanceSettingsAccessCheckerInterface $access,
@@ -63,6 +66,7 @@ final readonly class TestConnectionController
         private string $section = 'slack',
         private ?TokenStorageInterface $tokens = null,
         private ?TranslatorInterface $translator = null,
+        private string $defaultApp = SlackInstallationKey::DEFAULT_APP,
     ) {
     }
 
@@ -91,16 +95,30 @@ final readonly class TestConnectionController
             return $this->back($request, $back, 'error', 'flash.test_rate_limited', [], $this->translator);
         }
 
+        $default = new SlackInstallationKey($this->defaultApp);
         try {
-            $result = $this->api->authTest(SlackInstallationKey::default());
+            $result = $this->api->authTest($default);
         } catch (SlackApiException $e) {
             return $this->back($request, $back, 'error', 'flash.test_failed', ['%error%' => $e->errorCode], $this->translator);
         }
 
-        $installation = $this->store->find(SlackInstallationKey::default());
+        $installation = $this->store->find($default);
         $team         = SlackTeamId::tryFrom($result->teamId);
-        if ($installation instanceof SlackInstallation && !$installation->teamId instanceof SlackTeamId && $team instanceof SlackTeamId) {
-            $this->store->save($installation->withWorkspace($team, $result->userId));
+        if ($installation instanceof SlackInstallation && $installation->teamId instanceof SlackTeamId && !$installation->teamId->equals($team)) {
+            // Audit ZHG-L3: the token belongs to another workspace than the saved id; report it and change nothing.
+            return $this->back($request, $back, 'warning', 'flash.test_team_mismatch', ['%team%' => $result->team, '%team_id%' => $result->teamId, '%expected%' => $installation->teamId->value], $this->translator);
+        }
+        if ($installation instanceof SlackInstallation) {
+            $updated = $installation;
+            if (!$installation->teamId instanceof SlackTeamId && $team instanceof SlackTeamId) {
+                $updated = $updated->withWorkspace($team, $result->userId);
+            }
+            if ($result->team !== '' && $result->team !== $installation->teamName) {
+                $updated = $updated->withTeamName($result->team);
+            }
+            if ($updated !== $installation) {
+                $this->store->save($updated);
+            }
         }
 
         return $this->back($request, $back, 'success', 'flash.test_ok', ['%team%' => $result->team, '%team_id%' => $result->teamId, '%bot%' => $result->user], $this->translator);

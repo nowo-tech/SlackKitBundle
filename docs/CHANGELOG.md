@@ -6,46 +6,93 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added)
-- [[1.6.1] - 2026-11-19](#161---2026-11-19)
+  - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed)
-- [[1.6.0] - 2026-11-19](#160---2026-11-19)
-  - [Added](#added-1)
   - [Changed](#changed)
+- [[1.7.0] - 2026-11-20](#170---2026-11-20)
+  - [Added](#added-1)
+- [[1.6.1] - 2026-11-19](#161---2026-11-19)
   - [Fixed](#fixed-1)
+- [[1.6.0] - 2026-11-19](#160---2026-11-19)
+  - [Added](#added-2)
+  - [Changed](#changed-1)
+  - [Fixed](#fixed-2)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation)
 - [[1.5.0] - 2026-11-17](#150---2026-11-17)
-  - [Changed](#changed-1)
+  - [Changed](#changed-2)
   - [Demo](#demo)
 - [[1.4.0] - 2026-11-15](#140---2026-11-15)
   - [Added (spec 237, T000b: identities per workspace, link from a click)](#added-spec-237-t000b-identities-per-workspace-link-from-a-click)
-  - [Changed](#changed-2)
+  - [Changed](#changed-3)
   - [Security](#security)
 - [[1.3.0] - 2026-11-14](#130---2026-11-14)
   - [Added (spec 237, T000a: several workspaces)](#added-spec-237-t000a-several-workspaces)
   - [Added (spec 237, T000c: message updates)](#added-spec-237-t000c-message-updates)
-  - [Changed](#changed-3)
+  - [Changed](#changed-4)
   - [Security](#security-1)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-2)
-  - [Changed](#changed-4)
+  - [Fixed](#fixed-3)
+  - [Changed](#changed-5)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
-  - [Added](#added-2)
+  - [Added](#added-3)
   - [Documentation](#documentation-1)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
-  - [Added](#added-3)
+  - [Added](#added-4)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
   - [Documentation](#documentation-2)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
-  - [Added](#added-4)
+  - [Added](#added-5)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
   - [Interim decisions (aligned with symfony-beacon 1.122.1)](#interim-decisions-aligned-with-symfony-beacon-11221)
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added
+
+- `credentials.settings_section: true` (1.8, Symfony Beacon spec 237 T001; default off): a host installation store
+  (`credentials.store: <service id>`) keeps the InstanceSettings **Slack** section (`bot_token` and `signing_secret`
+  encrypted and write-only, `team_id`, `allow_email_lookup`) and *Test connection* as its **default installation**.
+  Requires `nowo-tech/instance-settings-bundle` (the build fails without it); refused with the `instance_settings`
+  and `memory` stores. A section name (the 1.7 meaning) and `false` keep the 1.7 wiring unchanged.
+- `Settings\SlackSettingsSectionInstallation` (public service, autowirable): what the host store delegates the
+  default installation to — `handles()`, `find()`, `findSigningSecret()`, `save()` (the workspace id *Test connection*
+  finds) and `markRevoked()`, which **refuses** to clear the section on `app_uninstalled` / `tokens_revoked`: it logs a
+  warning on the `slack` channel (never a secret) and the credentials stay until an administrator removes the bot
+  token in the section. Nothing is memoised (FrankenPHP worker mode).
+- `settings.slack.notice_host_store` (7 locales): with a host store, the section says that an uninstall does not
+  clear its credentials.
+- Workspace name of the default installation (Beacon, spec 237 T001): every successful *Test connection* stores the
+  `team` name `auth.test` returns in the section's new read-only `team_name` field (a failed test leaves it
+  unchanged), and `InstanceSettingsInstallationStore` (also read through `SlackSettingsSectionInstallation`) returns it
+  as `SlackInstallation::$teamName`. A section saved before 1.8 has no `team_name`: `teamName` stays null until the
+  next successful test. `SlackInstallation::withTeamName()`; `settings.slack.team_name` / `team_name_help`
+  (7 locales).
+
+### Pre-tag audit ZHG
+
+- ZHG-M1: `SlackSettingsSectionInstallation::handles()` claims a key that names a workspace only while the section
+  holds a well-formed bot token (the key without a workspace stays the section's). A section with a workspace id and
+  no token no longer shadows the host's own installation of that workspace, so "remove the bot token" really hands the
+  workspace back to the host storage.
+- ZHG-L1: "Add to Slack" is refused (`install.refused.default_installation`, 7 locales) when the workspace's existing
+  installation is the default one (stored without a workspace, such as the settings section of a host store).
+- ZHG-I1/I2/I3: UPGRADING notes the new build error for `settings_section: true` with the `instance_settings` or
+  `memory` store; USAGE documents that the default installation is never marked revoked (the revocation event repeats
+  and the workspace check passes until the token is removed); SECURITY names the exception as the contract's "revoked
+  is never usable" guarantee and USAGE notes the effect on the contract test case.
+
+### Fixed
+
+- ZHG-L2 (since 1.0, no GHSA): the settings section and *Test connection* used the app `default` instead of the
+  configured `default_app`, so a host with another `default_app` saw "not configured" and no *Test connection*. They
+  now use `new SlackInstallationKey(<default_app>)`.
+- ZHG-L3 (since 1.0, no GHSA): *Test connection* reported success when the bot token belonged to another workspace than
+  the saved `team_id`. It now flashes a warning (`flash.test_team_mismatch`, 7 locales) and changes nothing (no
+  workspace id or name written).
 
 ### Changed
 

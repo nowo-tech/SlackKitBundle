@@ -68,6 +68,8 @@ per-request buffer (deferred Slack answers) is flushed on `kernel.terminate` and
   secret, admin section with *Test connection*) or in-memory store; secrets wrapped in `SlackSecret` (never dumped,
   serialised or logged); transport errors keep only a redacted copy of the HttpClient message (`SecretRedactor`);
   incoming webhooks go through a logger-free, untraced HttpClient. A shipped contract test case checks host stores.
+  A host store can keep the admin section and *Test connection* as its default installation
+  (`credentials.settings_section: true`, 1.8).
 - ✅ **Block Kit builder** — sections, headers, context, actions, buttons, link buttons, fields; Slack's limits
   enforced (truncate text, refuse structure overflows); `Mrkdwn::escape()` by default, fallback text and Notifier
   subjects included.
