@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed)
@@ -50,6 +51,8 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+## [1.8.0] - 2026-12-02
 
 ### Added
 
@@ -100,6 +103,8 @@ All notable changes to this project are documented here. The format follows
   PHP 8.6 cell and a Symfony 8.2 cell (both stable, no allowed failures).
 - demo: the demo runs inside UiKit's demo platform shell (`@NowoUiKit/demo_platform/layout.html.twig`, UiKit ^2.60): shared top bar, aside navigation and section cards, no demo masthead markup; the Web Debug Toolbar and the CDN hot-reload scripts are off in the demo and its README screenshots. Demo only, no release.
 - Demo: Symfony 8.2.
+
+[1.8.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.8.0
 
 ## [1.7.0] - 2026-11-20
 
@@ -603,5 +608,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.8.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
