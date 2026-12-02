@@ -1,7 +1,7 @@
 # Code inventory — 001-baseline
 
-**Last audited**: 2026-11-27 (sweep: 2026-11-05 baseline + later sources; `IncomingWebhookClientInterface`, 1.7.0)
-**Scope**: every production file under `src/` (136 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
+**Last audited**: 2026-12-02 (sweep: 2026-11-05 baseline + later sources; `SlackSettingsSectionInstallation`, 1.8.0)
+**Scope**: every production file under `src/` (137 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
 
 ## Bundle / DI
 
@@ -154,6 +154,7 @@
 | `src/Resources/views/account/_link.html.twig` | UI and controllers | FR-UI-003 |
 | `src/Settings/SlackSettingsNoticeProviderInterface.php` | UI and controllers | FR-UI-002 |
 | `src/Settings/SlackSettingsSection.php` | UI and controllers | FR-UI-002 |
+| `src/Settings/SlackSettingsSectionInstallation.php` | UI and controllers | FR-UI-004, FR-CRED-001 |
 | `src/Twig/SlackKitTwigExtension.php` | UI and controllers | FR-UI-003 |
 
 ## Translations
@@ -232,9 +233,9 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | Block Kit builder | 3 | 3 |
 | Events | 11 | 11 |
 | Notifier transport | 3 | 3 |
-| UI and controllers | 8 | 8 |
+| UI and controllers | 9 | 9 |
 | Translations | 7 | 7 |
 | Sources added after the last baseline review (sweep 2026-11-16) | 41 | 41 |
-| **Total production sources** | **136** | **136** |
+| **Total production sources** | **137** | **137** |
 
-Audit command: `git ls-files src | wc -l` → **136** (2026-11-27, 1.7.0); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
+Audit command: `git ls-files src | wc -l` → **137** (2026-12-02, 1.8.0); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).

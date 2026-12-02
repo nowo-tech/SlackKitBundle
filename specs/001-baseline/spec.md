@@ -76,7 +76,14 @@ the click by `U00000001` verifies the link and replaces the message with *Linked
 
 **Given** the `slack` section, **when** an admin saves a bot token and signing secret and presses *Test connection*,
 **then** `auth.test` runs (POST + CSRF + rate limit), the flash names the workspace and bot, `team_id` is filled when
-empty, and the token is never rendered back.
+empty, the workspace name is stored (read-only `team_name`, 1.8) on every success and returned as `teamName`, and
+the token is never rendered back.
+
+**Given** a host installation store and `credentials.settings_section: true` (1.8, Beacon spec 237 T001), **then** the
+same section and *Test connection* stay registered as the host store's default installation, read through
+`SlackSettingsSectionInstallation`; uninstalling or revoking that installation never clears the section (refused and
+logged without secrets); the option is off by default, refused with the `instance_settings` and `memory` stores, and
+fails the build without InstanceSettingsBundle.
 
 ### US-6 — Worker safety (P1)
 
@@ -106,6 +113,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-NOT-001 | Optional Notifier chat transport (contract §11) |
 | FR-UI-001 | Account link and *Test connection* controllers (POST + CSRF) |
 | FR-UI-002 | `slack` settings section and host notice providers |
+| FR-UI-004 | `credentials.settings_section: true` (1.8): the `slack` section and *Test connection* as the default installation of a host store through `SlackSettingsSectionInstallation`; a revocation of that installation never clears the section |
 | FR-UI-003 | Account link card and Twig functions |
 | FR-I18N-001 | Domain `NowoSlackKitBundle` in en, es, it, fr, pt, de, nl with key parity |
 
@@ -117,7 +125,7 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 ## Success criteria
 
-- **SC-001** 100 % of production files mapped: **136/136** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-11-27, 1.7.0).
+- **SC-001** 100 % of production files mapped: **137/137** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-02, 1.8.0).
 - PHPUnit line coverage 100 % (gate 100 %), PHPStan level 8 with empty `ignoreErrors`, igor clean, Rector clean.
 - The §6.5.9 vectors match Beacon 1.122.1 byte for byte.
 - The demo (FrankenPHP worker, fake Slack) passes the Playwright happy path.

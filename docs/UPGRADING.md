@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.8.0](#to-180)
 - [To 1.7.0](#to-170)
 - [To 1.6.1](#to-161)
 - [To 1.6.0](#to-160)
@@ -28,6 +29,42 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.8.0
+
+From **1.7.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No action needed: `credentials.settings_section` keeps its 1.7 meaning (the section name of the `instance_settings`
+store) and `false` behaves like the default.
+
+The Slack section gains a read-only **Workspace name** (`team_name`), filled by every successful *Test connection*.
+Until you press *Test connection* once after upgrading, `SlackInstallation::$teamName` of the default installation is
+null (as in 1.7), so keep falling back to the workspace id when it is null.
+
+Optional — a host installation store that keeps the InstanceSettings **Slack** section as its default installation
+(for example while moving from `instance_settings` to your own store for "Add to Slack"):
+
+1. `composer require nowo-tech/instance-settings-bundle` (the build fails without it).
+2. Configure:
+
+   ```yaml
+   nowo_slack_kit:
+       credentials:
+           store: App\Slack\SlackInstallationStore   # your SlackInstallationStoreInterface service
+           settings_section: true                      # keeps the "slack" section and Test connection
+   ```
+
+3. Inject `Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation` into your store and delegate the default
+   installation to it ([USAGE.md](USAGE.md#a-host-store-with-the-settings-section-18)). The values already saved in the
+   `slack` section keep working; no data migration.
+4. With this option, uninstalling the app (or `tokens_revoked`) does not clear the bot token of the default
+   installation (the `instance_settings` store still does): the section keeps it and a warning is logged. To disconnect, remove the saved bot token in the section.
+
+`settings_section: true` with the `instance_settings` or `memory` store fails the build.
 
 ## To 1.7.0
 

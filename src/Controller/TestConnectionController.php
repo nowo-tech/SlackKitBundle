@@ -29,7 +29,8 @@ use function hash;
 
 /**
  * *Test connection* of the Slack settings section: POST only, the InstanceSettings access checker for the section, a
- * valid CSRF token and a per-user rate limit, then `auth.test`. Fills the workspace id when it is empty. Never shows
+ * valid CSRF token and a per-user rate limit, then `auth.test`. Fills the workspace id when it is empty and (1.8)
+ * refreshes the workspace name on every success (a failed test changes nothing). Never shows
  * the token. The route exists only through the `nowo_slack_kit` route loader.
  */
 final readonly class TestConnectionController
@@ -98,9 +99,18 @@ final readonly class TestConnectionController
         }
 
         $installation = $this->store->find(SlackInstallationKey::default());
-        $team         = SlackTeamId::tryFrom($result->teamId);
-        if ($installation instanceof SlackInstallation && !$installation->teamId instanceof SlackTeamId && $team instanceof SlackTeamId) {
-            $this->store->save($installation->withWorkspace($team, $result->userId));
+        if ($installation instanceof SlackInstallation) {
+            $updated = $installation;
+            $team    = SlackTeamId::tryFrom($result->teamId);
+            if (!$installation->teamId instanceof SlackTeamId && $team instanceof SlackTeamId) {
+                $updated = $updated->withWorkspace($team, $result->userId);
+            }
+            if ($result->team !== '' && $result->team !== $installation->teamName) {
+                $updated = $updated->withTeamName($result->team);
+            }
+            if ($updated !== $installation) {
+                $this->store->save($updated);
+            }
         }
 
         return $this->back($request, $back, 'success', 'flash.test_ok', ['%team%' => $result->team, '%team_id%' => $result->teamId, '%bot%' => $result->user], $this->translator);

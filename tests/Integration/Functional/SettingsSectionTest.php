@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Integration\Functional;
 
+use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
+use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
+use Symfony\Component\DomCrawler\Crawler;
 
 /**
  * The `slack` instance settings section and *Test connection*, end to end, against the fake Slack API.
@@ -47,6 +50,45 @@ final class SettingsSectionTest extends KernelTestCase
         self::assertStringNotContainsString(Fake::TOKEN, $html);
         self::assertSame(Fake::TEAM, $this->settings($kernel)->getString('slack.team_id'));
         self::assertSame(['auth.test'], $this->fakeSlack($kernel)->methods());
+        self::assertSame('Fake team', $this->settings($kernel)->getString('slack.team_name'));
+    }
+
+    public function testEverySuccessfulTestRefreshesTheWorkspaceNameAndAFailedOneKeepsIt(): void
+    {
+        $kernel = $this->bootKernel();
+        $this->settings($kernel)->save('slack', ['bot_token' => Fake::TOKEN, 'signing_secret' => Fake::SIGNING_SECRET, 'team_id' => Fake::TEAM]);
+        $store = $this->container($kernel)->get(SlackInstallationStoreInterface::class);
+        self::assertInstanceOf(SlackInstallationStoreInterface::class, $store);
+        self::assertNull($store->find(SlackInstallationKey::default())?->teamName, 'absent field: null');
+        $client = $this->client($kernel);
+
+        $crawler = $client->request('GET', self::PAGE);
+        self::assertStringContainsString('Workspace name', (string) $client->getResponse()->getContent());
+        self::assertCount(1, $crawler->filter('input[name$="[team_name]"][disabled]'), 'read-only in the admin form');
+        $client->submit($crawler->filter('form[action="' . self::TEST . '"]')->form());
+        self::assertSame('Fake team', $this->settings($kernel)->getString('slack.team_name'));
+        self::assertSame('Fake team', $store->find(SlackInstallationKey::default())?->teamName);
+
+        $this->fakeSlack($kernel)->teamName = 'Renamed team';
+        $crawler                            = $client->request('GET', self::PAGE);
+        $client->submit($crawler->filter('form[action="' . self::TEST . '"]')->form());
+        self::assertSame('Renamed team', $this->settings($kernel)->getString('slack.team_name'));
+
+        $this->fakeSlack($kernel)->failWith = 'invalid_auth';
+        $this->fakeSlack($kernel)->teamName = 'Never stored';
+        $crawler                            = $client->request('GET', self::PAGE);
+        $client->submit($crawler->filter('form[action="' . self::TEST . '"]')->form());
+        $client->followRedirect();
+        self::assertStringContainsString('Slack refused the connection test: invalid_auth.', (string) $client->getResponse()->getContent());
+        self::assertSame('Renamed team', $this->settings($kernel)->getString('slack.team_name'), 'a failed test keeps the name');
+        self::assertSame(Fake::TEAM, $this->settings($kernel)->getString('slack.team_id'));
+
+        // Saving the section form keeps the read-only name.
+        $this->fakeSlack($kernel)->failWith = null;
+        $crawler                            = $client->request('GET', self::PAGE);
+        $form                               = $crawler->filter('form')->reduce(static fn (Crawler $f): bool => !str_contains((string) $f->attr('action'), 'test-connection'))->first()->form();
+        $client->submit($form);
+        self::assertSame('Renamed team', $this->settings($kernel)->getString('slack.team_name'));
     }
 
     public function testRateLimitAndGuards(): void

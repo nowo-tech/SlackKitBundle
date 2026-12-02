@@ -82,6 +82,9 @@ flag, bot user id, revocation) and app signing secrets. `InstanceSettingsInstall
 
 `SlackSettingsSection` is an InstanceSettings section (fields, *Test connection* action with a FormKit CSRF-only form,
 notices). `TestConnectionController` checks the InstanceSettings access checker, CSRF and a rate limiter.
+With a host store and `credentials.settings_section: true` (1.8) the section stays, and
+`SlackSettingsSectionInstallation` is what the host store delegates the default installation to (it reads the section,
+stores the workspace id and refuses to clear it on a revocation).
 `SlackKitTwigExtension` provides the account card data and ingress URLs; `@NowoSlackKitBundle/account/_link.html.twig`
 renders the card with UiKit. `SlackKitRouteLoader` builds every route from configuration (ingress paths, settings
 action, account actions).

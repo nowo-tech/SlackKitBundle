@@ -144,6 +144,18 @@ The contract is shipped as an abstract PHPUnit test case, `Nowo\SlackKitBundle\T
 `InstanceSettingsInstallationStore` relies on InstanceSettings' encrypted secrets; `markRevoked()` clears the stored
 bot token.
 
+**A host store with the settings section (1.8, `credentials.settings_section: true`).** The default installation is
+read through `SlackSettingsSectionInstallation` from the InstanceSettings `slack` section: the bot token and signing
+secret stay encrypted by InstanceSettings, are write-only in the admin form and come back as `SlackSecret` objects;
+nothing is memoised between calls (FrankenPHP worker mode with kernel reset off). The section page and *Test
+connection* go through the InstanceSettings access checker (deny by default) and *Test connection* is POST-only with a
+CSRF token and a per-user rate limit; its flash shows the workspace and bot names and ids, never a token.
+Deliberate exception to rule 4: `markRevoked()` for the default installation **refuses** to clear the section (an
+uninstall must not silently wipe what an administrator entered). It logs a warning without secrets, the revocation
+event is still dispatched, and the section stays until an administrator removes the bot token explicitly. The token
+Slack revoked is dead at Slack, so calls fail with `token_revoked` / `invalid_auth` (`SlackInstallationUnhealthyEvent`)
+rather than act.
+
 ## Several workspaces (1.3, spec 237)
 
 | Threat | Control |

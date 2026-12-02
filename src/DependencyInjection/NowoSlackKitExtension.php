@@ -62,6 +62,7 @@ use Nowo\SlackKitBundle\Routing\SlackKitRouteLoader;
 use Nowo\SlackKitBundle\Security\SlackSecret;
 use Nowo\SlackKitBundle\Settings\SlackSettingsNoticeProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
+use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use Nowo\SlackKitBundle\Twig\SlackKitTwigExtension;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
@@ -106,6 +107,9 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     /** Service id of the button key. */
     public const BUTTON_KEY = 'nowo_slack_kit.button_key';
 
+    /** Name of the InstanceSettings section a host store keeps with `credentials.settings_section: true`. */
+    public const HOST_SECTION = 'slack';
+
     /**
      * @param string $instanceSettingsInterface InstanceSettings interface (overridable in tests)
      * @param string $messageBusInterface Messenger bus interface (overridable in tests)
@@ -143,7 +147,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{default_locale: string, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
+        /** @var array{default_locale: string, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
         $this->assertSecretsFromEnvironment($container, $config);
@@ -157,6 +161,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->registerForAutoconfiguration(SlackSettingsNoticeProviderInterface::class)->addTag(NowoSlackKitBundle::NOTICE_TAG);
 
         $instanceSettings = $this->registerStore($container, $config['credentials'], $config['default_app']);
+        $hostSection      = $this->registerHostSection($container, $config['credentials'], $config['default_app']);
         $bindings         = $this->registerBindings($container, $config['installations']['binding_store']);
         $this->registerBoundaries($container);
         $this->registerClient($container, $config);
@@ -165,8 +170,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $this->registerLinking($container, $config);
         $clickLink      = $this->registerClickLinking($container, $config);
         $install        = $this->registerInstall($container, $config, $instanceSettings, $bindings);
-        $testConnection = $instanceSettings && $config['test_connection']['enabled'];
-        $this->registerSettings($container, $config, $instanceSettings, $testConnection, $ingress['enabled'] ? IngressController::INTERACTIONS_ROUTE : null);
+        $testConnection = ($instanceSettings || $hostSection) && $config['test_connection']['enabled'];
+        $this->registerSettings($container, $config, $instanceSettings || $hostSection, $testConnection, $ingress['enabled'] ? IngressController::INTERACTIONS_ROUTE : null, $hostSection);
 
         $container->setDefinition(SlackKitRouteLoader::class, (new Definition(SlackKitRouteLoader::class, [
             $ingress,
@@ -203,7 +208,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     }
 
     /**
-     * @param array{store: string, settings_section: string} $credentials
+     * @param array{store: string, settings_section: string|true} $credentials
      *
      * @return bool whether the InstanceSettings store is used
      */
@@ -216,7 +221,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             }
             $container->setDefinition(InstanceSettingsInstallationStore::class, new Definition(InstanceSettingsInstallationStore::class, [
                 new Reference(InstanceSettingsInterface::class),
-                $credentials['settings_section'],
+                $credentials['settings_section'] === true ? self::HOST_SECTION : $credentials['settings_section'],
                 $defaultApp,
             ]));
             $container->setAlias(SlackInstallationStoreInterface::class, InstanceSettingsInstallationStore::class)->setPublic(true);
@@ -234,6 +239,36 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->setAlias(SlackInstallationStoreInterface::class, $store)->setPublic(true);
 
         return false;
+    }
+
+    /**
+     * `credentials.settings_section: true` with a host store service (1.8): the Slack section stays and
+     * {@see SlackSettingsSectionInstallation} reads it for the host store. Refused with the bundle's own stores and
+     * without InstanceSettingsBundle.
+     *
+     * @param array{store: string, settings_section: string|true} $credentials
+     *
+     * @return bool whether the host store keeps the settings section
+     */
+    private function registerHostSection(ContainerBuilder $container, array $credentials, string $defaultApp): bool
+    {
+        if ($credentials['settings_section'] !== true) {
+            return false;
+        }
+        if ($credentials['store'] === 'instance_settings' || $credentials['store'] === 'memory') {
+            throw new InvalidConfigurationException(sprintf('nowo_slack_kit.credentials.settings_section: true is for a host credentials.store service; the %s store %s. Set settings_section to a section name, or point credentials.store at your SlackInstallationStoreInterface service.', $credentials['store'], $credentials['store'] === 'memory' ? 'has no settings section' : 'always has the section (its name is settings_section)'));
+        }
+        if (!interface_exists($this->instanceSettingsInterface)) {
+            throw new LogicException('NowoSlackKitBundle: credentials.settings_section: true requires nowo-tech/instance-settings-bundle (composer require nowo-tech/instance-settings-bundle), or set it to false.');
+        }
+        $container->setDefinition(SlackSettingsSectionInstallation::class, (new Definition(SlackSettingsSectionInstallation::class, [
+            new Reference(InstanceSettingsInterface::class),
+            self::HOST_SECTION,
+            $defaultApp,
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'slack']));
+
+        return true;
     }
 
     /**
@@ -648,14 +683,14 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     /**
      * @param array<string, mixed> $config
      */
-    private function registerSettings(ContainerBuilder $container, array $config, bool $instanceSettings, bool $testConnection, ?string $interactivityRoute): void
+    private function registerSettings(ContainerBuilder $container, array $config, bool $instanceSettings, bool $testConnection, ?string $interactivityRoute, bool $hostSection = false): void
     {
-        /* @var array{credentials: array{settings_section: string}, test_connection: array{rate_limit: array{limit: int, interval: string}}} $config */
+        /* @var array{credentials: array{settings_section: string|true}, test_connection: array{rate_limit: array{limit: int, interval: string}}} $config */
         if (!$instanceSettings) {
             return;
         }
-        $section = $config['credentials']['settings_section'];
-        $container->setDefinition(SlackSettingsSection::class, (new Definition(SlackSettingsSection::class, [
+        $section   = $hostSection ? self::HOST_SECTION : (string) $config['credentials']['settings_section'];
+        $arguments = [
             $section,
             new Reference(SlackInstallationStoreInterface::class),
             new TaggedIteratorArgument(NowoSlackKitBundle::NOTICE_TAG),
@@ -663,7 +698,11 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference(CsrfOnlyFormFactory::class, ContainerInterface::NULL_ON_INVALID_REFERENCE),
             $testConnection,
             $interactivityRoute,
-        ]))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
+        ];
+        if ($hostSection) {
+            $arguments[] = true;
+        }
+        $container->setDefinition(SlackSettingsSection::class, (new Definition(SlackSettingsSection::class, $arguments))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
         if (!$testConnection) {
             return;
         }

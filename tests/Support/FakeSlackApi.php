@@ -31,6 +31,9 @@ final class FakeSlackApi
     /** When set, every call answers `ok:false` with this error. */
     public ?string $failWith = null;
 
+    /** Workspace name `auth.test` answers. */
+    public string $teamName = 'Fake team';
+
     /**
      * @param array<string, mixed> $options
      */
@@ -51,7 +54,7 @@ final class FakeSlackApi
         }
 
         return match ($api) {
-            'auth.test'           => Fake::ok(['team' => 'Fake team', 'team_id' => Fake::TEAM, 'user' => 'fakebot', 'user_id' => 'U0000000B', 'bot_id' => 'B00000000']),
+            'auth.test'           => Fake::ok(['team' => $this->teamName, 'team_id' => Fake::TEAM, 'user' => 'fakebot', 'user_id' => 'U0000000B', 'bot_id' => 'B00000000']),
             'chat.update'         => Fake::ok(['channel' => Fake::CHANNEL, 'ts' => '1793836800.000100']),
             'users.info'          => Fake::ok(['user' => ['id' => $this->member($body), 'profile' => $this->profile]]),
             'conversations.open'  => Fake::ok(['channel' => ['id' => Fake::DM]]),

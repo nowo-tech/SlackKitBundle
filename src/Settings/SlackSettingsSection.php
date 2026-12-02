@@ -11,6 +11,7 @@ use Nowo\InstanceSettingsBundle\Section\SettingField;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionActionsInterface;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionNoticesInterface;
 use Nowo\SlackKitBundle\Controller\TestConnectionController;
+use Nowo\SlackKitBundle\Credentials\InstanceSettingsInstallationStore;
 use Nowo\SlackKitBundle\Credentials\SlackInstallation;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
@@ -26,7 +27,8 @@ use Symfony\Component\Validator\Constraints\Regex;
 
 /**
  * The Slack instance settings section (default name `slack`): bot token and signing secret (encrypted secrets),
- * workspace id and the e-mail lookup switch — the keys Symfony Beacon already uses. The intro shows the Interactivity
+ * workspace id and the e-mail lookup switch — the keys Symfony Beacon already uses — plus (1.8) the read-only workspace
+ * name Test connection stores. The intro shows the Interactivity
  * URL; *Test connection* (POST + CSRF) follows Save once a token is stored; notices say when Slack is not configured
  * and add host notices.
  */
@@ -40,6 +42,8 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      * @param CsrfOnlyFormFactory|null $csrfForms FormKit CSRF-only form factory
      * @param bool $testConnection whether the Test connection action is enabled
      * @param string|null $interactivityRoute route of the interactions endpoint (null: not mounted)
+     * @param bool $hostStore the section is the default installation of a host store (`credentials.settings_section:
+     *                        true`): an uninstall never clears it, so the notice says how to disconnect
      */
     public function __construct(
         private readonly string $name,
@@ -49,6 +53,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         private readonly ?CsrfOnlyFormFactory $csrfForms = null,
         private readonly bool $testConnection = true,
         private readonly ?string $interactivityRoute = null,
+        private readonly bool $hostStore = false,
     ) {
     }
 
@@ -115,6 +120,9 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
             new Regex(pattern: SlackTeamId::PATTERN, message: 'A workspace id starts with T (or E) followed by capital letters and digits.'),
         ]);
         yield SettingField::bool('allow_email_lookup', false, 'settings.slack.allow_email_lookup', 'settings.slack.allow_email_lookup_help');
+        yield SettingField::string(InstanceSettingsInstallationStore::TEAM_NAME, null, 'settings.slack.team_name', 'settings.slack.team_name_help', constraints: [
+            new Length(max: InstanceSettingsInstallationStore::TEAM_NAME_MAX_LENGTH),
+        ])->withFormOptions(['disabled' => true]);
     }
 
     /**
@@ -143,7 +151,8 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
     }
 
     /**
-     * "Not configured" / "workspace id missing" plus the host notices.
+     * "Not configured" / "workspace id missing" (with a host store: "an uninstall keeps these credentials") plus the
+     * host notices.
      *
      * @param SectionActionContext $context page being rendered (unused)
      *
@@ -156,6 +165,9 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
             yield new TranslatableMessage('settings.slack.notice_off', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
         } elseif (!$installation->teamId instanceof SlackTeamId) {
             yield new TranslatableMessage('settings.slack.notice_no_team', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
+        }
+        if ($this->hostStore && $installation instanceof SlackInstallation) {
+            yield new TranslatableMessage('settings.slack.notice_host_store', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
         }
         foreach ($this->noticeProviders as $provider) {
             yield from $provider->getNotices();
