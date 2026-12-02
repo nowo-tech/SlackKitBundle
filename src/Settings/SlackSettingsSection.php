@@ -44,6 +44,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      * @param string|null $interactivityRoute route of the interactions endpoint (null: not mounted)
      * @param bool $hostStore the section is the default installation of a host store (`credentials.settings_section:
      *                        true`): an uninstall never clears it, so the notice says how to disconnect
+     * @param string $defaultApp configured `default_app` (audit ZHG-L2: the installation this section shows)
      */
     public function __construct(
         private readonly string $name,
@@ -54,6 +55,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         private readonly bool $testConnection = true,
         private readonly ?string $interactivityRoute = null,
         private readonly bool $hostStore = false,
+        private readonly string $defaultApp = SlackInstallationKey::DEFAULT_APP,
     ) {
     }
 
@@ -134,7 +136,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      */
     public function getActions(SectionActionContext $context): iterable
     {
-        if (!$this->testConnection || !$this->urls instanceof UrlGeneratorInterface || !$this->csrfForms instanceof CsrfOnlyFormFactory || !$this->store->find(SlackInstallationKey::default()) instanceof SlackInstallation) {
+        if (!$this->testConnection || !$this->urls instanceof UrlGeneratorInterface || !$this->csrfForms instanceof CsrfOnlyFormFactory || !$this->store->find(new SlackInstallationKey($this->defaultApp)) instanceof SlackInstallation) {
             return [];
         }
         $url = $this->urls->generate(TestConnectionController::ROUTE);
@@ -160,8 +162,8 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      */
     public function getNotices(SectionActionContext $context): iterable
     {
-        $installation = $this->store->find(SlackInstallationKey::default());
-        if (!$installation instanceof SlackInstallation || !$this->store->findSigningSecret(SlackInstallationKey::DEFAULT_APP) instanceof SlackSecret) {
+        $installation = $this->store->find(new SlackInstallationKey($this->defaultApp));
+        if (!$installation instanceof SlackInstallation || !$this->store->findSigningSecret($this->defaultApp) instanceof SlackSecret) {
             yield new TranslatableMessage('settings.slack.notice_off', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
         } elseif (!$installation->teamId instanceof SlackTeamId) {
             yield new TranslatableMessage('settings.slack.notice_no_team', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);

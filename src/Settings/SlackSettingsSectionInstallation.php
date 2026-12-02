@@ -18,8 +18,8 @@ use Psr\Log\LoggerInterface;
  * service (`credentials.settings_section: true`, 1.8). Inject it into your `SlackInstallationStoreInterface` and
  * delegate the default installation to it:
  *
- * - {@see self::handles()} names the keys of the default installation: the default app, with no workspace or with the
- *   workspace stored in the section;
+ * - {@see self::handles()} names the keys of the default installation: the default app with no workspace, or with the
+ *   workspace stored in the section while the section holds a bot token;
  * - {@see self::find()} and {@see self::findSigningSecret()} read the section (secrets stay encrypted in
  *   InstanceSettings; nothing is memoised, so a FrankenPHP worker reads the current values on every call);
  * - {@see self::save()} stores the workspace id *Test connection* found, and returns false for any other installation
@@ -48,15 +48,21 @@ final readonly class SlackSettingsSectionInstallation
     }
 
     /**
-     * Whether the key names the default installation: the default app, and no workspace or the section's workspace.
+     * Whether the key names the default installation: the default app without a workspace, or the default app in the
+     * section's workspace while the section holds a well-formed bot token (audit ZHG-M1: a section without a token
+     * never shadows the host's own installation of that workspace).
      */
     public function handles(SlackInstallationKey $key): bool
     {
         if ($key->app !== $this->app) {
             return false;
         }
+        if (!$key->team instanceof SlackTeamId) {
+            return true;
+        }
 
-        return !$key->team instanceof SlackTeamId || $key->team->equals(SlackTeamId::tryFrom($this->settings->getString($this->sectionName . '.team_id')));
+        return $key->team->equals(SlackTeamId::tryFrom($this->settings->getString($this->sectionName . '.team_id')))
+            && SlackSecret::tryBotToken($this->settings->getSecret($this->sectionName . '.bot_token')) instanceof SlackSecret;
     }
 
     /**

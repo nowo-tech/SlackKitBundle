@@ -64,7 +64,12 @@ Optional — a host installation store that keeps the InstanceSettings **Slack**
 4. With this option, uninstalling the app (or `tokens_revoked`) does not clear the bot token of the default
    installation (the `instance_settings` store still does): the section keeps it and a warning is logged. To disconnect, remove the saved bot token in the section.
 
-`settings_section: true` with the `instance_settings` or `memory` store fails the build.
+`settings_section: true` with the `instance_settings` or `memory` store now fails the build (in 1.7 any value other
+than a section name had no meaning there); use a section name or `false` with those stores.
+
+With this option, "Add to Slack" into the workspace of the default installation is refused
+(`default_installation`) until the section's bot token is removed; removing it also stops the section from claiming
+that workspace, so your own storage answers for it.
 
 ## To 1.7.0
 

@@ -685,7 +685,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     private function registerSettings(ContainerBuilder $container, array $config, bool $instanceSettings, bool $testConnection, ?string $interactivityRoute, bool $hostSection = false): void
     {
-        /* @var array{credentials: array{settings_section: string|true}, test_connection: array{rate_limit: array{limit: int, interval: string}}} $config */
+        /* @var array{default_app: string, credentials: array{settings_section: string|true}, test_connection: array{rate_limit: array{limit: int, interval: string}}} $config */
         if (!$instanceSettings) {
             return;
         }
@@ -699,9 +699,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $testConnection,
             $interactivityRoute,
         ];
-        if ($hostSection) {
-            $arguments[] = true;
-        }
+        $arguments[] = $hostSection;
+        $arguments[] = $config['default_app'];
         $container->setDefinition(SlackSettingsSection::class, (new Definition(SlackSettingsSection::class, $arguments))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
         if (!$testConnection) {
             return;
@@ -716,6 +715,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $section,
             new Reference('security.token_storage', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            $config['default_app'],
         ]))->setAutoconfigured(false)->setPublic(true)->addTag('controller.service_arguments'));
     }
 

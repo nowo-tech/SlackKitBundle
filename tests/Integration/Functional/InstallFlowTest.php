@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Event\SlackInstallationCompletedEvent;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
+use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use Nowo\SlackKitBundle\Tests\Integration\Kernel\KernelTestCase;
 use Nowo\SlackKitBundle\Tests\Integration\Kernel\SlackKitTestKernel;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
@@ -15,8 +16,11 @@ use Nowo\SlackKitBundle\Tests\Support\FakeInstallAuthorizer;
 use Nowo\SlackKitBundle\Tests\Support\HostBindingStore;
 use Nowo\SlackKitBundle\Tests\Support\HostInstallationStore;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
+use Nowo\SlackKitBundle\Tests\Support\SectionBackedHostStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Twig\Environment;
 
@@ -177,6 +181,39 @@ final class InstallFlowTest extends KernelTestCase
         $query = $this->start($client);
         $client->request('GET', '/slack-kit/install/callback', ['code' => 'fake-code-2', 'state' => $query['state']]);
         self::assertSame(Fake::OTHER_TOKEN, $this->hostStore($kernel)->find(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::OTHER_TEAM)))?->botToken->reveal());
+    }
+
+    /**
+     * Audit ZHG-L1: "Add to Slack" never shadows the default installation (the settings section a host store keeps
+     * with credentials.settings_section: true); once its token is removed the workspace can be installed.
+     */
+    public function testTheDefaultInstallationIsNeverShadowed(): void
+    {
+        $config                = self::CONFIG;
+        $config['credentials'] = ['store' => 'test.section_store', 'settings_section' => true];
+        $kernel                = $this->bootKernel($config, build: static function (ContainerBuilder $container): void {
+            $container->register('test.section_store', SectionBackedHostStore::class)
+                ->setArguments([new Reference(SlackSettingsSectionInstallation::class)])
+                ->setPublic(true);
+        });
+        $this->settings($kernel)->save('slack', ['bot_token' => Fake::TOKEN, 'signing_secret' => Fake::SIGNING_SECRET, 'team_id' => Fake::OTHER_TEAM]);
+        $client                          = $this->client($kernel);
+        $query                           = $this->start($client);
+        $this->fakeSlack($kernel)->oauth = $this->grant();
+        $client->request('GET', '/slack-kit/install/callback', ['code' => 'fake-code-1', 'state' => $query['state']]);
+        $client->followRedirect();
+        self::assertStringContainsString('already connected as the default Slack installation of this site', (string) $client->getResponse()->getContent());
+        $store = $this->container($kernel)->get('test.section_store');
+        self::assertInstanceOf(SectionBackedHostStore::class, $store);
+        self::assertSame([], $store->rows->rows, 'nothing saved');
+        self::assertSame([], $this->hostBindings($kernel)->rows);
+        self::assertSame(Fake::TOKEN, $store->find(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::OTHER_TEAM)))?->botToken->reveal());
+        self::assertContains(['level' => 'warning', 'message' => 'Slack install refused.', 'context' => ['app' => 'default', 'reason' => 'default_installation']], $this->logger($kernel)->records);
+
+        $this->settings($kernel)->save('slack', ['bot_token' => null]);
+        $query = $this->start($client);
+        $client->request('GET', '/slack-kit/install/callback', ['code' => 'fake-code-2', 'state' => $query['state']]);
+        self::assertSame(Fake::OTHER_TOKEN, $store->find(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::OTHER_TEAM)))?->botToken->reveal(), 'installed into the host storage');
     }
 
     public function testCancelledStaleForeignAndRevokedAttempts(): void

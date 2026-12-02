@@ -46,6 +46,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Notifier\Transport\TransportFactoryInterface;
 use Throwable;
 
+use function array_slice;
 use function is_array;
 
 final class ExtensionTest extends TestCase
@@ -147,7 +148,8 @@ final class ExtensionTest extends TestCase
         self::assertFalse($off->hasDefinition(SlackSettingsSection::class));
         $own = $this->load(['credentials' => ['settings_section' => false]]);
         self::assertSame('slack', $own->getDefinition(SlackSettingsSection::class)->getArgument(0), 'false is the default section name');
-        self::assertCount(7, $own->getDefinition(SlackSettingsSection::class)->getArguments());
+        self::assertSame([false, 'default'], array_slice($own->getDefinition(SlackSettingsSection::class)->getArguments(), 7), 'no host store notice; default_app (ZHG-L2)');
+        self::assertSame('default', $own->getDefinition(TestConnectionController::class)->getArgument(9));
 
         $host = $this->load(['credentials' => ['store' => 'app.slack_store', 'settings_section' => true], 'default_app' => 'beacon', 'apps' => ['beacon' => []]]);
         self::assertSame('app.slack_store', (string) $host->getAlias(SlackInstallationStoreInterface::class));
@@ -156,6 +158,8 @@ final class ExtensionTest extends TestCase
         self::assertSame(SlackInstallationStoreInterface::class, (string) $section->getArgument(1));
         self::assertTrue($section->getArgument(5), 'Test connection');
         self::assertTrue($section->getArgument(7), 'host store notice');
+        self::assertSame('beacon', $section->getArgument(8));
+        self::assertSame('beacon', $host->getDefinition(TestConnectionController::class)->getArgument(9));
         self::assertTrue($host->hasDefinition(TestConnectionController::class));
         self::assertSame(SlackInstallationStoreInterface::class, (string) $host->getDefinition(TestConnectionController::class)->getArgument(3));
         $reader = $host->getDefinition(SlackSettingsSectionInstallation::class);

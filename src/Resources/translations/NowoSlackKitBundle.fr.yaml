@@ -19,6 +19,7 @@ settings:
 flash:
     test_rate_limited: "Trop de tests de connexion. Réessayez plus tard."
     test_failed: "Slack a refusé le test de connexion : %error%."
+    test_team_mismatch: "Le jeton de bot appartient à %team% (%team_id%), pas à l'ID d'espace de travail enregistré %expected%. Rien n'a été mis à jour : vérifiez le jeton ou l'ID de l'espace de travail."
     test_ok: "Connecté à %team% (%team_id%) en tant que %bot%."
 link:
     card:
@@ -90,6 +91,7 @@ install:
         invalid_grant: "Slack n'a pas renvoyé d'installation de bot utilisable. Réinstallez."
         not_allowed: "Vous n'êtes plus autorisé à installer Slack ici."
         own_app_installed: "Cet espace de travail est déjà connecté via sa propre app Slack. Supprimez cette connexion avant d'utiliser « Ajouter à Slack »."
+        default_installation: "Cet espace de travail est déjà connecté comme installation Slack par défaut de ce site. Supprimez son jeton de bot dans les paramètres Slack avant d'utiliser « Ajouter à Slack »."
 link_click:
     page_title: "Lier votre compte Slack"
     title: "Lier %name% dans %team% ?"

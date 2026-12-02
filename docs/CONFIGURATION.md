@@ -162,12 +162,13 @@ The store contract (encryption at rest, scoped reads, idempotent `markRevoked()`
 
 With `true`, the bundle registers `Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation` (public,
 autowirable). Your store learns which installation is the default by asking it: `handles($key)` is true for the
-default app with no workspace or the section's workspace; delegate `find()`, `findSigningSecret()`, `save()` and
+default app with no workspace, or in the section's workspace while the section holds a bot token; delegate `find()`, `findSigningSecret()`, `save()` and
 `markRevoked()` for those keys ([USAGE.md](USAGE.md#a-host-store-with-the-settings-section-18)). *Test connection* runs
 `auth.test` with the default installation's bot token read through your store and saves the workspace id it finds back
 into the section through `save()`. Uninstalling or revoking the default installation never clears the section: the
 helper refuses (warning on the `slack` channel); an administrator removes the bot token explicitly in the section.
-"Add to Slack" and other installations stay in your own storage.
+"Add to Slack" and other installations stay in your own storage; "Add to Slack" into the workspace of the default
+installation is refused (`default_installation`) until its bot token is removed.
 
 ## installations
 

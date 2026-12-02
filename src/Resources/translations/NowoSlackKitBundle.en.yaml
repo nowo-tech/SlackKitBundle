@@ -19,6 +19,7 @@ settings:
 flash:
     test_rate_limited: "Too many connection tests. Try again later."
     test_failed: "Slack refused the connection test: %error%."
+    test_team_mismatch: "The bot token belongs to %team% (%team_id%), not to the saved workspace id %expected%. Nothing was updated: check the token or the workspace id."
     test_ok: "Connected to %team% (%team_id%) as %bot%."
 link:
     card:
@@ -90,6 +91,7 @@ install:
         invalid_grant: "Slack did not return a usable bot installation. Install again."
         not_allowed: "You are no longer allowed to install Slack here."
         own_app_installed: "This workspace is already connected through its own Slack app. Remove that connection before using \"Add to Slack\"."
+        default_installation: "This workspace is already connected as the default Slack installation of this site. Remove its bot token in the Slack settings before using \"Add to Slack\"."
 link_click:
     page_title: "Link your Slack account"
     title: "Link %name% in %team%?"

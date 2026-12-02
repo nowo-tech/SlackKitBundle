@@ -7,15 +7,17 @@ All notable changes to this project are documented here. The format follows
 
 - [[Unreleased]](#unreleased)
   - [Added](#added)
+  - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
+  - [Fixed](#fixed)
   - [Changed](#changed)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-1)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed)
+  - [Fixed](#fixed-1)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-2)
   - [Changed](#changed-1)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation)
@@ -32,7 +34,7 @@ All notable changes to this project are documented here. The format follows
   - [Changed](#changed-4)
   - [Security](#security-1)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-2)
+  - [Fixed](#fixed-3)
   - [Changed](#changed-5)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-3)
@@ -69,6 +71,28 @@ All notable changes to this project are documented here. The format follows
   as `SlackInstallation::$teamName`. A section saved before 1.8 has no `team_name`: `teamName` stays null until the
   next successful test. `SlackInstallation::withTeamName()`; `settings.slack.team_name` / `team_name_help`
   (7 locales).
+
+### Pre-tag audit ZHG
+
+- ZHG-M1: `SlackSettingsSectionInstallation::handles()` claims a key that names a workspace only while the section
+  holds a well-formed bot token (the key without a workspace stays the section's). A section with a workspace id and
+  no token no longer shadows the host's own installation of that workspace, so "remove the bot token" really hands the
+  workspace back to the host storage.
+- ZHG-L1: "Add to Slack" is refused (`install.refused.default_installation`, 7 locales) when the workspace's existing
+  installation is the default one (stored without a workspace, such as the settings section of a host store).
+- ZHG-I1/I2/I3: UPGRADING notes the new build error for `settings_section: true` with the `instance_settings` or
+  `memory` store; USAGE documents that the default installation is never marked revoked (the revocation event repeats
+  and the workspace check passes until the token is removed); SECURITY names the exception as the contract's "revoked
+  is never usable" guarantee and USAGE notes the effect on the contract test case.
+
+### Fixed
+
+- ZHG-L2 (since 1.0, no GHSA): the settings section and *Test connection* used the app `default` instead of the
+  configured `default_app`, so a host with another `default_app` saw "not configured" and no *Test connection*. They
+  now use `new SlackInstallationKey(<default_app>)`.
+- ZHG-L3 (since 1.0, no GHSA): *Test connection* reported success when the bot token belonged to another workspace than
+  the saved `team_id`. It now flashes a warning (`flash.test_team_mismatch`, 7 locales) and changes nothing (no
+  workspace id or name written).
 
 ### Changed
 

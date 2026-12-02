@@ -50,6 +50,14 @@ final class SlackSettingsSectionInstallationTest extends TestCase
         self::assertFalse($section->handles(new SlackInstallationKey(SlackInstallationKey::DEFAULT_APP, SlackTeamId::fromString(Fake::OTHER_TEAM))));
         self::assertFalse($section->handles(new SlackInstallationKey('other_app')));
 
+        // Audit ZHG-M1: a section with a workspace id but no (usable) token never claims that workspace.
+        $team = new SlackInstallationKey(SlackInstallationKey::DEFAULT_APP, SlackTeamId::fromString(Fake::TEAM));
+        foreach ([[], ['slack.bot_token' => 'xoxp-user-token-not-real']] as $secrets) {
+            $tokenless = new SlackSettingsSectionInstallation(new FakeInstanceSettings(['slack.team_id' => Fake::TEAM], $secrets));
+            self::assertFalse($tokenless->handles($team));
+            self::assertTrue($tokenless->handles(SlackInstallationKey::default()), 'the key without a workspace stays the section\'s');
+        }
+
         $noTeam = new SlackSettingsSectionInstallation(new FakeInstanceSettings([], ['slack.bot_token' => Fake::TOKEN]));
         self::assertTrue($noTeam->handles(SlackInstallationKey::default()));
         self::assertFalse($noTeam->handles(new SlackInstallationKey(SlackInstallationKey::DEFAULT_APP, SlackTeamId::fromString(Fake::TEAM))));
@@ -112,6 +120,20 @@ final class SlackSettingsSectionInstallationTest extends TestCase
         $store->markRevoked(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::TEAM)), new DateTimeImmutable('@1'));
         self::assertTrue($store->find($other->key)?->isRevoked());
         self::assertFalse($store->find(SlackInstallationKey::default())?->isRevoked());
+    }
+
+    public function testATokenlessSectionLetsTheHostRowAnswerForItsWorkspace(): void
+    {
+        $settings = new FakeInstanceSettings(['slack.team_id' => Fake::TEAM], ['slack.signing_secret' => Fake::SIGNING_SECRET]);
+        $rows     = new HostInstallationStore();
+        $store    = new SectionBackedHostStore(new SlackSettingsSectionInstallation($settings), $rows);
+        $row      = new SlackInstallation(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::TEAM)), SlackSecret::botToken(Fake::OTHER_TOKEN), SlackTeamId::fromString(Fake::TEAM));
+        $store->save($row);
+
+        self::assertSame(Fake::OTHER_TOKEN, $store->find($row->key)?->botToken->reveal(), 'the host row, not the empty section');
+        self::assertNull($store->find(SlackInstallationKey::default()));
+        $store->markRevoked($row->key, new DateTimeImmutable('@1'));
+        self::assertTrue($store->find($row->key)?->isRevoked(), 'revoked in the host storage');
     }
 
     private function settings(): FakeInstanceSettings

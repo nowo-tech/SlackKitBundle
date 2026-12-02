@@ -503,20 +503,27 @@ final readonly class SlackInstallationStore implements SlackInstallationStoreInt
 ```
 
 - **Which installation is the default**: `handles($key)` — the default app (`default_app`) with no workspace in the key,
-  or with the workspace stored in the section (`team_id`). Everything else is yours.
+  or with the workspace stored in the section (`team_id`) **while the section holds a bot token**. A section with a
+  workspace id but no token never claims that workspace, so your own row answers for it. Everything else is yours.
 - **Secrets** stay encrypted in InstanceSettings and write-only in the admin form; the helper returns `SlackSecret`
   objects and memoises nothing, so a FrankenPHP worker (kernel reset off) reads the current values on every call.
-- ***Test connection*** runs `auth.test` with the bot token your store returns for `SlackInstallationKey::default()`,
-  shows the workspace and bot names, and saves the workspace id through your `save()`.
+- ***Test connection*** runs `auth.test` with the bot token your store returns for `new SlackInstallationKey($defaultApp)`
+  (the configured `default_app`), shows the workspace and bot names, and saves the workspace id and name through your
+  `save()`. When the token belongs to another workspace than a saved `team_id`, it shows a warning and changes nothing.
 - **Uninstall / `tokens_revoked`** of the default installation: `markRevoked()` **refuses** to clear the section. It
   logs a warning on the `slack` channel (app, workspace, time; never a secret), `SlackInstallationRevokedEvent` is
   still dispatched, and the section shows that an uninstall does not clear it. To disconnect, an administrator removes
   the saved bot token in the section (InstanceSettings' "Remove the saved value"). Until then Slack refuses the dead
   token (`SlackInstallationUnhealthyEvent`, failing *Test connection*).
+- **The default installation is never marked revoked.** Each later `app_uninstalled` / `tokens_revoked` for it logs and
+  dispatches `SlackInstallationRevokedEvent` again (make your listener idempotent), and the ingress workspace check
+  keeps accepting requests from that workspace until the bot token is removed (once it is, `handles()` no longer claims
+  the workspace and your own storage answers).
 - **Other installations**: test them with `SlackApiClientInterface::authTest($key)` from your own page; the bundle adds
   no method to `SlackInstallationStoreInterface`.
-- Do not offer "Add to Slack" of the default app into the section's workspace: `handles()` sends that key to the
-  section, so the grant would be shadowed. Remove the section's token first, or install another app.
+- "Add to Slack" of the default app into the workspace of the default installation is **refused**
+  (`install.refused.default_installation`): the grant would be shadowed by the section. Remove the section's bot token
+  first (then `handles()` no longer claims the workspace and the grant goes to your storage), or install another app.
 
 ## Installation stores
 
@@ -553,6 +560,9 @@ final class DoctrineSlackStoreContractTest extends SlackInstallationStoreContrac
 It checks that `find()` returns `SlackSecret` objects, that reads are scoped to the key, that `markRevoked()` is
 idempotent and leaves no usable installation, and, when `rawStorage()` returns the backend contents, that no secret
 is stored in clear. The bundle runs it against `InMemoryInstallationStore` and `InstanceSettingsInstallationStore`.
+With `credentials.settings_section: true` the default installation is never revoked (see
+[above](#a-host-store-with-the-settings-section-18)), so the "revoked is never usable" check fails for it by design: run
+the contract test against your own storage (seed `self::TEAM` there, no section) rather than through the section.
 
 ## Several workspaces (1.3)
 

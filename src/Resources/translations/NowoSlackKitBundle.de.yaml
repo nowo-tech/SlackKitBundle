@@ -19,6 +19,7 @@ settings:
 flash:
     test_rate_limited: "Zu viele Verbindungstests. Versuchen Sie es später erneut."
     test_failed: "Slack hat den Verbindungstest abgelehnt: %error%."
+    test_team_mismatch: "Das Bot-Token gehört zu %team% (%team_id%), nicht zur gespeicherten Workspace-ID %expected%. Es wurde nichts aktualisiert: Prüfen Sie das Token oder die Workspace-ID."
     test_ok: "Verbunden mit %team% (%team_id%) als %bot%."
 link:
     card:
@@ -90,6 +91,7 @@ install:
         invalid_grant: "Slack hat keine nutzbare Bot-Installation zurückgegeben. Installiere erneut."
         not_allowed: "Du darfst Slack hier nicht mehr installieren."
         own_app_installed: "Dieser Workspace ist bereits über seine eigene Slack-App verbunden. Entferne diese Verbindung, bevor du \"Zu Slack hinzufügen\" verwendest."
+        default_installation: "Dieser Workspace ist bereits als Standard-Slack-Installation dieser Website verbunden. Entferne sein Bot-Token in den Slack-Einstellungen, bevor du \"Zu Slack hinzufügen\" verwendest."
 link_click:
     page_title: "Slack-Konto verknüpfen"
     title: "%name% in %team% verknüpfen?"
