@@ -65,6 +65,14 @@ All notable changes to this project are documented here. The format follows
 - `SlackChannelListerInterface::listChannels(SlackInstallationKey, ?string $cursor, int $limit)` (one page,
   `SlackChannelPage`), implemented by `SlackApiClient`; `conversations.list` is sent form-encoded.
 - `nowo_slack_kit.channels` configuration (`cache_ttl`, `max_pages`, `cache_pool`).
+- `Blocks::staticSelect(string $actionId, array $options, ?string $placeholder = null, ?array $initialOption = null)`
+  and `Blocks::option(string $text, string $value, ?string $description = null)` (Symfony Beacon spec 275 T001 /
+  T006, the Assign dropdown): options carry `nsk1` values (at most 150 characters, signed for the select's
+  `action_id`); a choice is routed to the handler of that `action_id` like a button click, with the option's data.
+  Tampered, foreign-workspace, other-key, other-action and unsigned option values are refused; select values are never
+  legacy values. `ButtonValueCodec::actionValue(array $action)` reads `value` or `selected_option.value`
+  (also used by `UnverifiedPayloadPeek`). Limits `Blocks::MAX_OPTIONS` (100), `MAX_OPTION_TEXT` (75),
+  `MAX_OPTION_DESCRIPTION` (75), `MAX_OPTION_VALUE` (150), `MAX_PLACEHOLDER_TEXT` (150).
 - Tests that a root post and a thread reply (`SlackMessage::$threadTs`) return their `PostedMessage` (`channel`, `ts`)
   and that `updateMessage()` edits by channel and `ts` without `thread_ts`; USAGE section on threads and `ts`.
 

@@ -9,6 +9,7 @@
   - [Channel picker of a bound workspace (1.9)](#channel-picker-of-a-bound-workspace-19)
 - [Building messages (Block Kit and mrkdwn)](#building-messages-block-kit-and-mrkdwn)
 - [Signed button values (nsk1)](#signed-button-values-nsk1)
+  - [Select menus (1.9)](#select-menus-19)
 - [Handling clicks](#handling-clicks)
   - [The actor](#the-actor)
   - [Replies](#replies)
@@ -213,6 +214,48 @@ $value = $codec->sign('acme.task.done', ['t' => '42'], null, 3600);             
   a click from another workspace is refused.
 - The MAC binds the `action_id`: a *Resolve* value cannot be replayed on an *Assign* button.
 - Values are not secret (anyone in the channel sees them). Do not put personal data in them.
+
+### Select menus (1.9)
+
+`Blocks::staticSelect()` builds a `static_select` whose options carry `nsk1` values signed for the **select's**
+`action_id`. A choice reaches the handler of that `action_id` exactly like a button click: same signature checks, same
+actor resolution, `SlackInteraction::$data` holds the picked option's data, and the handler checks permission on the
+actor. An *Assign* dropdown (Symfony Beacon spec 275):
+
+```php
+use Nowo\SlackKitBundle\BlockKit\Blocks;
+
+$team    = SlackTeamId::fromString($teamId);
+$options = [Blocks::option('Assign to me', $codec->sign('acme.issue.assign', ['me' => true], $team))];
+foreach ($assignableMembers as $member) {                          // at most 100 options in all
+    $options[] = Blocks::option($member->name(), $codec->sign('acme.issue.assign', ['a' => $member->id()], $team));
+}
+$blocks[] = Blocks::actions([
+    Blocks::button('Resolve', 'acme.issue.resolve', $codec->sign('acme.issue.resolve', ['i' => $issueId], $team), 'primary'),
+    Blocks::staticSelect('acme.issue.assign', $options, placeholder: 'Assign…'),
+]);
+
+#[AsSlackActionHandler('acme.issue.assign')]
+final class AssignIssue implements SlackActionHandlerInterface
+{
+    public function handle(SlackInteraction $interaction): SlackInteractionReply
+    {
+        $assignee = ($interaction->data['me'] ?? false) === true ? $interaction->actor?->accountId : $interaction->string('a');
+        // Which issue: from the message (channel + ts stored when it was posted), not from the option.
+        // Check the actor may triage that issue and that $assignee may be assigned, then assign.
+    }
+}
+```
+
+- `Blocks::option($text, $value, ?$description)`: the value must be an `nsk1` value of at most **150 characters**
+  (Slack's cap; `BlockKitLimitException` otherwise). That leaves room for about one UUID plus the team, so keep the
+  context of the message (the issue) out of the options and find it from `SlackInteraction::$channel` and `$messageTs`.
+  Text and description are cut at 75 characters.
+- `Blocks::staticSelect($actionId, $options, ?$placeholder, ?$initialOption)`: 1–100 options with distinct values,
+  placeholder cut at 150 characters, `initialOption` must be one of the options.
+- Sign every option with the team: a value signed for another workspace, for another `action_id` or with another
+  `kernel.secret`, a tampered value and an unsigned value are refused (403 and the "no longer valid" ephemeral).
+  Select values are never accepted as legacy unsigned values.
 
 ## Handling clicks
 

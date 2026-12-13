@@ -93,6 +93,10 @@ body, header or signature.
 - Check order: pattern → MAC → payload schema (unknown keys refused) → `exp` → `t`. Every failure gives the same 403
   and ephemeral, logged with a reason code only.
 - Values are visible to everyone in the channel: they are integrity-protected, not confidential.
+- `static_select` options (1.9) use the same format and checks: the router reads `selected_option.value`, verifies it
+  against the select's `action_id` and the click's workspace, and dispatches it to the same handler as a button. An
+  unsigned option value is always refused (never resolved by the legacy policy), and `Blocks::option()` refuses to
+  build one. The 150-character cap of option values limits the signed data, not the MAC (still 128 bits).
 
 ## Account linking
 

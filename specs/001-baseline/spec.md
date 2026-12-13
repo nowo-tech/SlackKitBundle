@@ -110,6 +110,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-INT-001 | `nsk1` codec, legacy policy, router, actor resolver, replies (contract §6) |
 | FR-LINK-001 | Linking state machine, limiters and the confirm handler (contract §8) |
 | FR-BK-001 | Block Kit builder and mrkdwn escaping (contract §9) |
+| FR-BK-002 | `static_select` menus (1.9, Beacon spec 275): `Blocks::staticSelect()` / `Blocks::option()` with `nsk1` option values (≤ 150 characters, ≤ 100 options); `selected_option.value` verified and routed like a button value, never as a legacy value |
 | FR-EVT-001 | Events of contract §13, none carrying a secret |
 | FR-NOT-001 | Optional Notifier chat transport (contract §11) |
 | FR-UI-001 | Account link and *Test connection* controllers (POST + CSRF) |

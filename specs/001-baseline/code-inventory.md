@@ -121,7 +121,7 @@
 | Source path | Spec section | Requirement IDs |
 | --- | --- | --- |
 | `src/BlockKit/BlockKitLimitException.php` | Block Kit builder | FR-BK-001 |
-| `src/BlockKit/Blocks.php` | Block Kit builder | FR-BK-001 |
+| `src/BlockKit/Blocks.php` | Block Kit builder | FR-BK-001, FR-BK-002 |
 | `src/BlockKit/Mrkdwn.php` | Block Kit builder | FR-BK-001 |
 
 ## Events
