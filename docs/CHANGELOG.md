@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.9.0] - 2026-12-14](#190---2026-12-14)
   - [Added](#added)
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-1)
@@ -53,6 +54,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-14
+
 ### Added
 
 - Channel picker of a bound workspace (Symfony Beacon spec 275, T001): `SlackChannelDirectoryInterface::postableChannels(SlackOwnerScope, SlackInstallationKey, bool $refresh = false)`
@@ -78,6 +81,8 @@ All notable changes to this project are documented here. The format follows
   `MAX_OPTION_DESCRIPTION` (75), `MAX_OPTION_VALUE` (150), `MAX_PLACEHOLDER_TEXT` (150).
 - Tests that a root post and a thread reply (`SlackMessage::$threadTs`) return their `PostedMessage` (`channel`, `ts`)
   and that `updateMessage()` edits by channel and `ts` without `thread_ts`; USAGE section on threads and `ts`.
+
+[1.9.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.9.0
 
 ## [1.8.0] - 2026-12-02
 
@@ -635,5 +640,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.9.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
