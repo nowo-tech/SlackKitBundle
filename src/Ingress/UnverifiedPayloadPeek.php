@@ -82,8 +82,8 @@ final readonly class UnverifiedPayloadPeek
         try {
             $decoded = json_decode($payload, true, 32, JSON_THROW_ON_ERROR);
             $actions = is_array($decoded) ? ($decoded['actions'] ?? null) : null;
-            $value   = is_array($actions) && is_array($actions[0] ?? null) ? ($actions[0]['value'] ?? null) : null;
-            if (!is_string($value)) {
+            $value   = is_array($actions) && is_array($actions[0] ?? null) ? ButtonValueCodec::actionValue($actions[0]) : '';
+            if ($value === '') {
                 return [];
             }
             if (str_starts_with($value, ButtonValueCodec::VERSION . '.')) {

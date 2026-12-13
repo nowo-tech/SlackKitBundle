@@ -19,7 +19,10 @@ use Nowo\SlackKitBundle\Api\ResponseUrlClient;
 use Nowo\SlackKitBundle\Api\ResponseUrlClientInterface;
 use Nowo\SlackKitBundle\Api\SlackApiClient;
 use Nowo\SlackKitBundle\Api\SlackApiClientInterface;
+use Nowo\SlackKitBundle\Api\SlackChannelListerInterface;
 use Nowo\SlackKitBundle\Api\SlackUserDirectoryInterface;
+use Nowo\SlackKitBundle\Channel\SlackChannelDirectory;
+use Nowo\SlackKitBundle\Channel\SlackChannelDirectoryInterface;
 use Nowo\SlackKitBundle\Controller\AccountLinkController;
 use Nowo\SlackKitBundle\Controller\ClickLinkController;
 use Nowo\SlackKitBundle\Controller\TestConnectionController;
@@ -147,7 +150,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{default_locale: string, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
+        /** @var array{default_locale: string, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
         $this->assertSecretsFromEnvironment($container, $config);
@@ -165,6 +168,9 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $bindings         = $this->registerBindings($container, $config['installations']['binding_store']);
         $this->registerBoundaries($container);
         $this->registerClient($container, $config);
+        if ($bindings) {
+            $this->registerChannelDirectory($container, $config['channels']);
+        }
         $this->registerInteractions($container, $config);
         $ingress = $this->registerIngress($container, $config, $bindings);
         $this->registerLinking($container, $config);
@@ -412,6 +418,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackApiClientInterface::class, SlackApiClient::class)->setPublic(true);
+        // Low-level page reader (1.9): no scope or binding check; multi-tenant hosts use SlackChannelDirectoryInterface.
+        $container->setAlias(SlackChannelListerInterface::class, SlackApiClient::class)->setPublic(true);
         // Audit FS-L2: the webhook URL is a bearer secret; its client has no logger and is not traced by the profiler.
         $container->setDefinition(self::WEBHOOK_HTTP_CLIENT, (new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create']));
         $container->setDefinition(IncomingWebhookClient::class, (new Definition(IncomingWebhookClient::class, [
@@ -425,6 +433,25 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference(ApiPolicy::class),
         ]));
         $container->setAlias(ResponseUrlClientInterface::class, ResponseUrlClient::class)->setPublic(true);
+    }
+
+    /**
+     * Channel picker of bound workspaces (1.9, Symfony Beacon spec 275).
+     *
+     * @param array{cache_ttl: int, max_pages: int, cache_pool: string} $channels
+     */
+    private function registerChannelDirectory(ContainerBuilder $container, array $channels): void
+    {
+        $container->setDefinition(SlackChannelDirectory::class, (new Definition(SlackChannelDirectory::class, [
+            new Reference(SlackApiClient::class),
+            new Reference(SlackInstallationBindingStoreInterface::class),
+            new Reference(ltrim($channels['cache_pool'], '@')),
+            new Reference('clock'),
+            $channels['cache_ttl'],
+            $channels['max_pages'],
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->addTag('monolog.logger', ['channel' => 'slack']));
+        $container->setAlias(SlackChannelDirectoryInterface::class, SlackChannelDirectory::class)->setPublic(true);
     }
 
     /**

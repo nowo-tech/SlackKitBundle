@@ -100,6 +100,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-DI-003 | Route loader `nowo_slack_kit` for ingress, *Test connection* and account routes |
 | FR-API-001 | Web API client rules of contract §4 |
 | FR-API-004 | `IncomingWebhookClientInterface` (1.7.0, REQ-ARCH-001): the port of the incoming-webhook poster (`https://hooks.slack.com/services/…` only); the final `IncomingWebhookClient` is its default implementation and hosts type-hint the interface so they can substitute a test double |
+| FR-API-005 | Channel picker of a bound workspace (1.9, Beacon spec 275): `SlackChannelListerInterface::listChannels()` (`conversations.list`, public + private the bot is in, archived excluded) and `SlackChannelDirectoryInterface::postableChannels()` (binding check `not_bound` before any call, page cap, cache per owner scope and workspace with refresh / forget, no token in logs or cache) |
 | FR-API-002 | Validated Slack id value objects (`U/W`, `T/E`, `C/D/G`) |
 | FR-API-003 | Rate-limit memory and the opt-in Messenger retry middleware |
 | FR-SEC-001 | `SlackSecret` value objects and `SecretRedactor` (contract §7.3, §12) |
@@ -109,6 +110,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-INT-001 | `nsk1` codec, legacy policy, router, actor resolver, replies (contract §6) |
 | FR-LINK-001 | Linking state machine, limiters and the confirm handler (contract §8) |
 | FR-BK-001 | Block Kit builder and mrkdwn escaping (contract §9) |
+| FR-BK-002 | `static_select` menus (1.9, Beacon spec 275): `Blocks::staticSelect()` / `Blocks::option()` with `nsk1` option values (≤ 150 characters, ≤ 100 options); `selected_option.value` verified and routed like a button value, never as a legacy value |
 | FR-EVT-001 | Events of contract §13, none carrying a secret |
 | FR-NOT-001 | Optional Notifier chat transport (contract §11) |
 | FR-UI-001 | Account link and *Test connection* controllers (POST + CSRF) |
@@ -125,7 +127,7 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 ## Success criteria
 
-- **SC-001** 100 % of production files mapped: **137/137** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-02, 1.8.0).
+- **SC-001** 100 % of production files mapped: **142/142** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-13, Unreleased 1.9).
 - PHPUnit line coverage 100 % (gate 100 %), PHPStan level 8 with empty `ignoreErrors`, igor clean, Rector clean.
 - The §6.5.9 vectors match Beacon 1.122.1 byte for byte.
 - The demo (FrankenPHP worker, fake Slack) passes the Playwright happy path.

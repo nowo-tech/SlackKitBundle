@@ -28,7 +28,7 @@ use function is_string;
 use function preg_match;
 
 /**
- * Routes a verified `block_actions` payload (contract §6): reads the first action, verifies its `nsk1` value (or
+ * Routes a verified `block_actions` payload (contract §6): reads the first action, verifies its `nsk1` value (a button value or, 1.9, a `static_select` option; or
  * accepts a legacy value while allowed), finds the handler of the `action_id`, resolves the actor, refuses clicks
  * without one for handlers that need it, calls the handler and schedules its Slack calls for after the response.
  */
@@ -85,7 +85,8 @@ final readonly class InteractionRouter
             return [null, new Response('No actions', Response::HTTP_BAD_REQUEST)];
         }
         $actionId = is_string($action['action_id'] ?? null) ? $action['action_id'] : '';
-        $value    = is_string($action['value'] ?? null) ? $action['value'] : '';
+        $value    = ButtonValueCodec::actionValue($action);
+        $isSelect = isset($action['selected_option']) || ($action['type'] ?? null) === 'static_select';
         if ($value === '' && is_string($action['url'] ?? null)) {
             return [null, new Response('', Response::HTTP_OK)]; // A link button: Slack opened the URL.
         }
@@ -107,7 +108,8 @@ final readonly class InteractionRouter
             }
         } else {
             // FS-M1 / PZ-M2: whoever holds a host or own-app secret could choose an unsigned value's action and data.
-            $resolved = $verifiedByResolver || $verifiedByOwnApp ? null : $this->legacy->resolve($value);
+            // 1.9: select options never had unsigned values, so they are never resolved as legacy ones.
+            $resolved = $verifiedByResolver || $verifiedByOwnApp || $isSelect ? null : $this->legacy->resolve($value);
             if ($resolved === null) {
                 $this->logger->info('Slack button value refused.', ['reason' => 'unsigned']);
 

@@ -194,6 +194,22 @@ final readonly class ButtonValueCodec implements ButtonValueCodecInterface
     }
 
     /**
+     * The value of a `block_actions` action (1.9): `value` of a button, `selected_option.value` of a
+     * `static_select`; '' when there is none.
+     *
+     * @param array<mixed> $action one entry of `actions`
+     */
+    public static function actionValue(array $action): string
+    {
+        if (is_string($action['value'] ?? null)) {
+            return $action['value'];
+        }
+        $selected = $action['selected_option'] ?? null;
+
+        return is_array($selected) && is_string($selected['value'] ?? null) ? $selected['value'] : '';
+    }
+
+    /**
      * Whether a value claims the `nsk` family (signed values never fall back to legacy, §6.5.7).
      */
     public static function isSignedFamily(string $value): bool

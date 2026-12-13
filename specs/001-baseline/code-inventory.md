@@ -1,7 +1,7 @@
 # Code inventory — 001-baseline
 
 **Last audited**: 2026-12-02 (sweep: 2026-11-05 baseline + later sources; `SlackSettingsSectionInstallation`, 1.8.0)
-**Scope**: every production file under `src/` (137 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
+**Scope**: every production file under `src/` (142 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
 
 ## Bundle / DI
 
@@ -35,6 +35,11 @@
 | `src/Api/SlackMessage.php` | Web API client | FR-API-001 |
 | `src/Api/SlackRateLimitedException.php` | Web API client | FR-API-001 |
 | `src/Api/SlackScopeException.php` | Web API client | FR-API-001 |
+| `src/Api/SlackChannel.php` | Web API client: a channel the bot can see (`id`, `name`, `isPrivate`, `isMember`; 1.9, Beacon spec 275) | FR-API-005 |
+| `src/Api/SlackChannelListerInterface.php` | Web API client: `conversations.list`, one page (1.9), implemented by `SlackApiClient` | FR-API-005 |
+| `src/Api/SlackChannelPage.php` | Web API client: one page of channels and the next cursor (1.9) | FR-API-005 |
+| `src/Channel/SlackChannelDirectory.php` | Web API client: channel picker of a bound workspace — binding check, pagination cap, cache per (scope, workspace) (1.9) | FR-API-005 |
+| `src/Channel/SlackChannelDirectoryInterface.php` | Web API client: port of the channel picker (1.9, registered with `installations.binding_store`) | FR-API-005 |
 
 ## Identifiers
 
@@ -116,7 +121,7 @@
 | Source path | Spec section | Requirement IDs |
 | --- | --- | --- |
 | `src/BlockKit/BlockKitLimitException.php` | Block Kit builder | FR-BK-001 |
-| `src/BlockKit/Blocks.php` | Block Kit builder | FR-BK-001 |
+| `src/BlockKit/Blocks.php` | Block Kit builder | FR-BK-001, FR-BK-002 |
 | `src/BlockKit/Mrkdwn.php` | Block Kit builder | FR-BK-001 |
 
 ## Events
@@ -222,7 +227,7 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | Category | Files | Mapped |
 | --- | ---: | ---: |
 | Bundle / DI | 7 | 7 |
-| Web API client | 16 | 16 |
+| Web API client | 21 | 21 |
 | Identifiers | 4 | 4 |
 | Rate limits and Messenger | 1 | 1 |
 | Secrets and redaction | 2 | 2 |
@@ -236,6 +241,6 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | UI and controllers | 9 | 9 |
 | Translations | 7 | 7 |
 | Sources added after the last baseline review (sweep 2026-11-16) | 41 | 41 |
-| **Total production sources** | **137** | **137** |
+| **Total production sources** | **142** | **142** |
 
-Audit command: `git ls-files src | wc -l` → **137** (2026-12-02, 1.8.0); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
+Audit command: `git ls-files src | wc -l` → **142** (2026-12-13, Unreleased 1.9); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).

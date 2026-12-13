@@ -6,17 +6,18 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added)
+- [[1.8.0] - 2026-12-02](#180---2026-12-02)
+  - [Added](#added-1)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed)
   - [Changed](#changed)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
-  - [Added](#added-1)
+  - [Added](#added-2)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
   - [Fixed](#fixed-1)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
-  - [Added](#added-2)
+  - [Added](#added-3)
   - [Changed](#changed-1)
   - [Fixed](#fixed-2)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
@@ -38,19 +39,45 @@ All notable changes to this project are documented here. The format follows
   - [Fixed](#fixed-3)
   - [Changed](#changed-5)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
-  - [Added](#added-3)
+  - [Added](#added-4)
   - [Documentation](#documentation-1)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
-  - [Added](#added-4)
+  - [Added](#added-5)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
   - [Documentation](#documentation-2)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
-  - [Added](#added-5)
+  - [Added](#added-6)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
   - [Interim decisions (aligned with symfony-beacon 1.122.1)](#interim-decisions-aligned-with-symfony-beacon-11221)
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added
+
+- Channel picker of a bound workspace (Symfony Beacon spec 275, T001): `SlackChannelDirectoryInterface::postableChannels(SlackOwnerScope, SlackInstallationKey, bool $refresh = false)`
+  returns `list<SlackChannel>` (`id`, `name`, `isPrivate`, `isMember`): public channels and the private channels the
+  bot is in, archived excluded, sorted by name, through `conversations.list` with cursor pagination
+  (`channels.max_pages`). The scope must be bound to the workspace (`SlackApiException('not_bound')` otherwise, before
+  any Slack call); the list is cached per (scope, workspace) for `channels.cache_ttl` seconds (default 120) with
+  `refresh` and `forget()`. Registered when `installations.binding_store` is set. Needs the bot scopes
+  `channels:read` and `groups:read`.
+- `SlackChannelListerInterface::listChannels(SlackInstallationKey, ?string $cursor, int $limit)` (one page,
+  `SlackChannelPage`), implemented by `SlackApiClient`; `conversations.list` is sent form-encoded.
+- `SlackChannelListerInterface` is always registered (next to `SlackApiClientInterface`) and documented as the
+  low-level reader without scope or binding checks. The channel cache key is a SHA-256 of (scope, workspace). A list
+  cut at `channels.max_pages` is cached as it is and logged as a warning.
+- `nowo_slack_kit.channels` configuration (`cache_ttl`, `max_pages`, `cache_pool`).
+- `Blocks::staticSelect(string $actionId, array $options, ?string $placeholder = null, ?array $initialOption = null)`
+  and `Blocks::option(string $text, string $value, ?string $description = null)` (Symfony Beacon spec 275 T001 /
+  T006, the Assign dropdown): options carry `nsk1` values (at most 150 characters, signed for the select's
+  `action_id`); a choice is routed to the handler of that `action_id` like a button click, with the option's data.
+  Tampered, foreign-workspace, other-key, other-action and unsigned option values are refused; select values are never
+  legacy values. `ButtonValueCodec::actionValue(array $action)` reads `value` or `selected_option.value`
+  (also used by `UnverifiedPayloadPeek`). Limits `Blocks::MAX_OPTIONS` (100), `MAX_OPTION_TEXT` (75),
+  `MAX_OPTION_DESCRIPTION` (75), `MAX_OPTION_VALUE` (150), `MAX_PLACEHOLDER_TEXT` (150).
+- Tests that a root post and a thread reply (`SlackMessage::$threadTs`) return their `PostedMessage` (`channel`, `ts`)
+  and that `updateMessage()` edits by channel and `ts` without `thread_ts`; USAGE section on threads and `ts`.
 
 ## [1.8.0] - 2026-12-02
 

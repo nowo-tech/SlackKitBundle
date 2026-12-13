@@ -30,6 +30,21 @@ are listed per target version.
 
 ## Unreleased
 
+From **1.8.0**: no breaking change, no configuration change required.
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+- New `SlackChannelDirectoryInterface` (registered with `installations.binding_store`) and
+  `SlackChannelListerInterface` (implemented by `SlackApiClient`). `SlackApiClientInterface` is unchanged, so host
+  implementations and fakes of it keep working.
+- New optional `nowo_slack_kit.channels` block (`cache_ttl` 120, `max_pages` 10, `cache_pool` `cache.app`).
+- Listing channels needs the bot scopes `channels:read` and `groups:read`. They are in the default OAuth `scopes`
+  since 1.3; installs with a hand-pasted token or a custom `scopes` list may need to add them to the Slack app and
+  re-authorise (see [SECURITY.md](SECURITY.md#channel-listing-19-spec-275)). Nothing else uses them, so existing
+  features keep working without them.
+
 ## To 1.8.0
 
 From **1.7.0**:
