@@ -52,6 +52,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
+
 ## [1.8.0] - 2026-12-02
 
 ### Added
