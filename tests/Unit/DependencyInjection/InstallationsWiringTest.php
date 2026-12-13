@@ -8,7 +8,11 @@ use LogicException;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\SlackKitBundle\Api\ResponseUrlClient;
 use Nowo\SlackKitBundle\Api\ResponseUrlClientInterface;
+use Nowo\SlackKitBundle\Api\SlackApiClient;
+use Nowo\SlackKitBundle\Api\SlackChannelListerInterface;
 use Nowo\SlackKitBundle\Api\SlackUserDirectoryInterface;
+use Nowo\SlackKitBundle\Channel\SlackChannelDirectory;
+use Nowo\SlackKitBundle\Channel\SlackChannelDirectoryInterface;
 use Nowo\SlackKitBundle\Controller\ClickLinkController;
 use Nowo\SlackKitBundle\Credentials\InMemoryInstallationBindingStore;
 use Nowo\SlackKitBundle\Credentials\InMemoryInstallationStore;
@@ -118,6 +122,27 @@ final class InstallationsWiringTest extends TestCase
         $config['linking']                                    = ['enabled' => true, 'identity_store' => 'app.ids', 'account_resolver' => 'app.link_accounts'];
         $viaLinking                                           = $this->load($config);
         self::assertSame('app.link_accounts', (string) $viaLinking->getDefinition(InstallController::class)->getArgument(2));
+    }
+
+    public function testChannelDirectoryNeedsBindings(): void
+    {
+        $standard = $this->load([]);
+        self::assertFalse($standard->has(SlackChannelDirectoryInterface::class), 'no owner scopes, no channel picker');
+
+        $container = $this->load(['installations' => ['binding_store' => 'app.bindings'], 'channels' => ['cache_ttl' => 300, 'max_pages' => 4, 'cache_pool' => '@cache.slack']]);
+        self::assertSame(SlackChannelDirectory::class, (string) $container->getAlias(SlackChannelDirectoryInterface::class));
+        self::assertTrue($container->getAlias(SlackChannelDirectoryInterface::class)->isPublic());
+        self::assertSame(SlackApiClient::class, (string) $container->getAlias(SlackChannelListerInterface::class));
+        $directory = $container->getDefinition(SlackChannelDirectory::class);
+        self::assertSame(SlackApiClient::class, (string) $directory->getArgument(0));
+        self::assertSame(SlackInstallationBindingStoreInterface::class, (string) $directory->getArgument(1));
+        self::assertSame('cache.slack', (string) $directory->getArgument(2));
+        self::assertSame(300, $directory->getArgument(4));
+        self::assertSame(4, $directory->getArgument(5));
+
+        $defaults = $this->load(['installations' => ['binding_store' => 'app.bindings']])->getDefinition(SlackChannelDirectory::class);
+        self::assertSame('cache.app', (string) $defaults->getArgument(2));
+        self::assertSame([120, 10], [$defaults->getArgument(4), $defaults->getArgument(5)]);
     }
 
     public function testMemoryBindingStoreIsResetAtTheBoundaries(): void

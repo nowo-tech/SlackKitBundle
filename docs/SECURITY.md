@@ -14,6 +14,7 @@ Report vulnerabilities as described in [.github/SECURITY.md](../.github/SECURITY
 - [Installation store contract](#installation-store-contract)
 - [Several workspaces (1.3, spec 237)](#several-workspaces-13-spec-237)
 - [Identities per workspace (1.4, spec 237 T000b)](#identities-per-workspace-14-spec-237-t000b)
+- [Channel listing (1.9, spec 275)](#channel-listing-19-spec-275)
 - [Residual risks](#residual-risks)
 - [Host responsibilities](#host-responsibilities)
 - [Testing with fakes only](#testing-with-fakes-only)
@@ -196,6 +197,26 @@ secret at rest; compare workspace ids and scope ids exactly).
 | Actor from another workspace | The actor is the verified link of the click's workspace; a click whose workspace is not the installation's gets none; disabled accounts act as not linked |
 | Personal data in logs | No e-mail, token or secret in the bundle's log lines (ids and codes only); `SlackUserProfile::$email` is never logged |
 | Worker state | Stateless services; single use in the lock store; tested with alternating accounts in one kernel without the resetter |
+
+## Channel listing (1.9, spec 275)
+
+`SlackChannelDirectoryInterface::postableChannels()` calls `conversations.list` with the bot token of the
+installation. **Required bot scopes: `channels:read` (public channels) and `groups:read` (private channels the bot is
+in).** Both are in the default `installations.oauth.scopes` since 1.3, so installs made through "Add to Slack" with the
+defaults already have them. A token pasted by hand (settings section) or an install with a custom `scopes` list may
+lack them: Slack answers `missing_scope` (`SlackScopeException`, `neededScope`) and the workspace admin must add the
+scopes to the Slack app and re-authorise it (reinstall) to get a token with them.
+
+| Threat | Control |
+| --- | --- |
+| Tenant A lists (or later posts to) channels of a workspace bound only to tenant B | The scope must hold a binding to the workspace (`bindingsFor()`, scope and workspace compared exactly, look-alike scopes refused); otherwise `not_bound` before any Slack call. Only the bound installation's token is used; the client still refuses a store answer for another workspace |
+| One tenant reads another's cached list | Cache key = hash of (scope, workspace); entries are plain arrays validated on read (malformed or future entries are ignored) |
+| Token in logs, exceptions or the cache | The token is only sent in the `Authorization` header; log lines carry the installation key, method, error code and counts; the cache holds ids, names and flags only |
+| Request or tenant state in a worker | The directory is a readonly service without memo; the list lives in the shared pool, keyed per tenant |
+| Retry storm on a picker | A 429 is remembered per (installation, method) until `Retry-After`; a partial list is never cached |
+
+The list tells which channels exist; a host still decides who may see it (render it only to users allowed to manage
+the tenant's alerts) and re-checks a picked channel against the list on save.
 
 ## Residual risks
 

@@ -5,6 +5,8 @@
 - [Installations and the Web API client](#installations-and-the-web-api-client)
   - [Errors and rate limits](#errors-and-rate-limits)
   - [Incoming webhooks](#incoming-webhooks)
+  - [Threads and message `ts`](#threads-and-message-ts)
+  - [Channel picker of a bound workspace (1.9)](#channel-picker-of-a-bound-workspace-19)
 - [Building messages (Block Kit and mrkdwn)](#building-messages-block-kit-and-mrkdwn)
 - [Signed button values (nsk1)](#signed-button-values-nsk1)
 - [Handling clicks](#handling-clicks)
@@ -79,6 +81,7 @@ $auth    = $slack->authTest($key);                                              
 | `missing_scope` | `SlackScopeException` (`needed` scope) |
 | HTTP 429 or `ratelimited` | `SlackRateLimitedException` (`retryAfterSeconds`, clamped) |
 | No installation in the store, or revoked | `SlackApiException('not_installed')` (Slack is not called) |
+| Channel list for a scope without a binding to the workspace (1.9) | `SlackApiException('not_bound')` (Slack is not called) |
 
 All extend `SlackApiException`, whose public `errorCode` is stable and whose message is `Slack API error: <code>`
 only. `SlackRateLimitedException` implements `RecoverableSlackException`. The client never sleeps: catch it and retry
@@ -99,6 +102,65 @@ Only `https://hooks.slack.com/services/…` URLs are accepted (exact host, path 
 encrypted at rest: anyone holding it can post to the channel. The client uses its own HttpClient
 (`nowo_slack_kit.webhook_http_client`) with no logger and no profiler tracing, so the URL never reaches the
 `http_client` log or the profiler, and a transport error never carries it.
+
+### Threads and message `ts`
+
+`postMessage()` returns a `PostedMessage` with the conversation id (`channel`) and the message timestamp (`ts`), for a
+top-level post and for a thread reply alike. Keep the root's pair to reply in its thread or to edit it later:
+
+```php
+use Nowo\SlackKitBundle\Api\SlackMessage;
+
+$root  = $slack->postMessage($key, $channel, new SlackMessage('New issue', $blocks));          // PostedMessage(channel, ts)
+$reply = $slack->postMessage($key, $channel, new SlackMessage('Regression', threadTs: $root->ts)); // thread reply, its own ts
+$slack->updateMessage($key, $root, new SlackMessage('Resolved', $resolvedBlocks));            // chat.update by channel + ts
+```
+
+`updateMessage()` takes any `PostedMessage` (for one stored earlier: `new PostedMessage($channelId, $ts)`); it never
+sends `thread_ts` or unfurl flags, so an edit does not move a message.
+
+### Channel picker of a bound workspace (1.9)
+
+With `installations.binding_store` configured, `SlackChannelDirectoryInterface` lists the channels a bound workspace's
+bot can post to, for a channel picker (Symfony Beacon spec 275):
+
+```php
+use Nowo\SlackKitBundle\Api\SlackChannel;
+use Nowo\SlackKitBundle\Channel\SlackChannelDirectoryInterface;
+use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
+use Nowo\SlackKitBundle\Credentials\SlackOwnerScope;
+use Nowo\SlackKitBundle\Id\SlackTeamId;
+
+$scope     = new SlackOwnerScope('organization', $organization->id());           // the tenant asking
+$workspace = new SlackInstallationKey('default', SlackTeamId::fromString($teamId)); // must be bound to $scope
+
+/** @var list<SlackChannel> $channels */
+$channels = $directory->postableChannels($scope, $workspace);                  // cached (channels.cache_ttl)
+$channels = $directory->postableChannels($scope, $workspace, refresh: true);   // asks Slack now, stores the fresh list
+$directory->forget($scope, $workspace);                                        // drops the cached list
+
+foreach ($channels as $channel) {
+    // $channel->id ('C…' / 'G…'), $channel->name (without '#'), $channel->isPrivate, $channel->isMember
+}
+```
+
+- Public channels and the private channels the bot is a member of, archived ones excluded, sorted by name
+  (`conversations.list`, `types=public_channel,private_channel`, `exclude_archived=true`, pages of 200 up to
+  `channels.max_pages`). A public channel with `isMember: false` can be posted to only with `chat:write.public`;
+  otherwise invite the bot first.
+- The installation must be bound to the scope (`SlackInstallationBindingStoreInterface::bindingsFor()`); otherwise
+  `SlackApiException('not_bound')` is thrown before Slack is called. Only the bound installation's token is used, and
+  the cache key is (scope, workspace), so two tenants sharing a workspace never share an entry.
+- Errors are those of the client: `SlackRateLimitedException` on a 429 (nothing is cached; the 429 is remembered per
+  installation), `SlackScopeException` without `channels:read` / `groups:read` (see
+  [SECURITY.md](SECURITY.md#channel-listing-19-spec-275)), `SlackAuthException`, `not_installed`.
+- Check on save that a picked channel id is still in `postableChannels($scope, $workspace)`; never accept a
+  workspace or channel id the user did not get from this list.
+- `SlackChannelListerInterface::listChannels($key, ?$cursor, $limit)` (implemented by the API client) reads one page
+  without the scope check or the cache, for single-tenant hosts.
+
+The bundle exposes no HTTP endpoint for the list: call the service from the host's own controller, behind its own
+access check.
 
 ## Building messages (Block Kit and mrkdwn)
 

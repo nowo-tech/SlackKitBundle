@@ -23,6 +23,7 @@ security switches must be literal booleans (REQ-SF-006).
   - [from_click](#from_click)
 - [test_connection](#test_connection)
 - [rate_limit](#rate_limit)
+- [channels](#channels)
 - [notifier](#notifier)
 - [ui](#ui)
 - [Messenger](#messenger)
@@ -115,6 +116,11 @@ nowo_slack_kit:
 
     rate_limit:
         max_retry_after: 300          # clamp of Slack's Retry-After, 1..3600 s
+
+    channels:                         # 1.9: channel picker of bound workspaces (needs installations.binding_store)
+        cache_ttl: 120                # seconds a channel list stays cached per (owner scope, workspace), 0..3600; 0 = no cache
+        max_pages: 10                 # conversations.list pages of 200 channels read at most, 1..50
+        cache_pool: cache.app         # cache pool service id of the lists (shared between workers)
 
     notifier:
         enabled: false                # nowo-slack:// chat transport (requires symfony/notifier)
@@ -412,6 +418,16 @@ is remembered per (installation, method) until then and later calls fail fast wi
 `max_attempts` (default 3, 1..20) bounds the Messenger retry middleware: it counts deliveries with Messenger's
 `RedeliveryStamp` and, at the limit, rethrows the original failure so the transport's own retry limit and failure
 transport apply.
+
+## channels
+
+`SlackChannelDirectoryInterface` (1.9, [USAGE.md](USAGE.md#channel-picker-of-a-bound-workspace-19)) is registered only
+with `installations.binding_store`. It caches each list in `cache_pool` under a key of (owner scope, workspace) for
+`cache_ttl` seconds (default 120; 60–300 suits a picker opened on demand; 0 disables the cache). The age is checked
+against the clock as well as the pool's own expiry. `postableChannels(..., refresh: true)` and `forget()` bypass or
+drop an entry. `max_pages` (default 10, so up to 2 000 channels) bounds the `conversations.list` calls of one list;
+past it the list is cut and an info line is logged. Use a shared pool (Redis, `cache.app` on a shared filesystem) when
+several servers run the host; an `ArrayAdapter` pool only shares the list within one worker.
 
 ## notifier
 

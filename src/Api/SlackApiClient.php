@@ -26,6 +26,8 @@ use function is_string;
 use function json_decode;
 use function max;
 use function min;
+use function str_starts_with;
+use function strlen;
 use function trim;
 
 use const JSON_THROW_ON_ERROR;
@@ -34,13 +36,16 @@ use const JSON_THROW_ON_ERROR;
  * The Slack Web API client (contract §4): constant base URL, token in the `Authorization` header only, no redirects,
  * idle and total timeouts, a response size cap, typed errors and rate limits that are thrown, never slept on.
  */
-final readonly class SlackApiClient implements SlackApiClientInterface, SlackUserDirectoryInterface
+final readonly class SlackApiClient implements SlackApiClientInterface, SlackUserDirectoryInterface, SlackChannelListerInterface
 {
     /** The only host the client talks to. */
     public const BASE_URL = 'https://slack.com/api/';
 
     /** Methods that take form arguments; the others take JSON. */
-    public const FORM_METHODS = ['auth.test', 'users.lookupByEmail', 'users.info'];
+    public const FORM_METHODS = ['auth.test', 'users.lookupByEmail', 'users.info', 'conversations.list'];
+
+    /** Longest `next_cursor` accepted from or sent to Slack. */
+    public const MAX_CURSOR_LENGTH = 512;
 
     /** Default wait when Slack rate limits without `Retry-After`. */
     public const DEFAULT_RETRY_AFTER = 30;
@@ -178,6 +183,38 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     }
 
     /**
+     * `conversations.list` (1.9): public channels and the private channels the bot is in, archived ones excluded.
+     * Entries with a malformed id or name, direct messages and private channels the bot is not a member of are
+     * dropped.
+     */
+    public function listChannels(SlackInstallationKey $installation, ?string $cursor = null, int $limit = SlackChannelListerInterface::DEFAULT_PAGE_SIZE): SlackChannelPage
+    {
+        $arguments = [
+            'types'            => 'public_channel,private_channel',
+            'exclude_archived' => 'true',
+            'limit'            => (string) max(1, min(SlackChannelListerInterface::MAX_PAGE_SIZE, $limit)),
+        ];
+        if ($cursor !== null && $cursor !== '') {
+            if (strlen($cursor) > self::MAX_CURSOR_LENGTH) {
+                throw new SlackApiException('invalid_cursor');
+            }
+            $arguments['cursor'] = $cursor;
+        }
+        $data     = $this->call($installation, 'conversations.list', $arguments);
+        $channels = [];
+        foreach (is_array($data['channels'] ?? null) ? $data['channels'] : [] as $entry) {
+            $channel = is_array($entry) ? $this->channel($entry) : null;
+            if ($channel instanceof SlackChannel) {
+                $channels[] = $channel;
+            }
+        }
+        $metadata = is_array($data['response_metadata'] ?? null) ? $data['response_metadata'] : [];
+        $next     = $metadata['next_cursor'] ?? null;
+
+        return new SlackChannelPage($channels, is_string($next) && $next !== '' && strlen($next) <= self::MAX_CURSOR_LENGTH ? $next : null);
+    }
+
+    /**
      * @param array<string, mixed> $arguments
      *
      * @return array<string, mixed>
@@ -274,6 +311,29 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         }
 
         return $installation;
+    }
+
+    /**
+     * A channel entry of `conversations.list`, or null when it is not a postable channel of the bot.
+     *
+     * @param array<mixed> $entry
+     */
+    private function channel(array $entry): ?SlackChannel
+    {
+        $id   = SlackChannelId::tryFrom($entry['id'] ?? null);
+        $name = $entry['name'] ?? null;
+        if (!$id instanceof SlackChannelId || !is_string($name) || trim($name) === '' || ($entry['is_archived'] ?? false) === true
+            || ($entry['is_im'] ?? false) === true || ($entry['is_mpim'] ?? false) === true || str_starts_with($id->value, 'D')) {
+            return null;
+        }
+        $private = ($entry['is_private'] ?? false) === true || ($entry['is_group'] ?? false) === true;
+        $member  = $entry['is_member'] ?? null;
+        if ($private && $member === false) {
+            // A bot token only lists the private channels it is in; anything else is not postable.
+            return null;
+        }
+
+        return new SlackChannel($id->value, trim($name), $private, $private || $member === true);
     }
 
     /**
