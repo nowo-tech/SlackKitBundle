@@ -426,7 +426,8 @@ with `installations.binding_store`. It caches each list in `cache_pool` under a 
 `cache_ttl` seconds (default 120; 60–300 suits a picker opened on demand; 0 disables the cache). The age is checked
 against the clock as well as the pool's own expiry. `postableChannels(..., refresh: true)` and `forget()` bypass or
 drop an entry. `max_pages` (default 10, so up to 2 000 channels) bounds the `conversations.list` calls of one list;
-past it the list is cut and an info line is logged. Use a shared pool (Redis, `cache.app` on a shared filesystem) when
+past it the list is cut, returned and cached as it is, and a warning is logged. Each `refresh: true` costs up to
+`max_pages` calls of the workspace's shared Tier-2 budget: rate-limit refreshes per scope in the host. Use a shared pool (Redis, `cache.app` on a shared filesystem) when
 several servers run the host; an `ArrayAdapter` pool only shares the list within one worker.
 
 ## notifier

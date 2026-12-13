@@ -96,7 +96,9 @@ final class SlackChannelDirectoryTest extends TestCase
 
         self::assertCount(2, $channels);
         self::assertCount(2, $this->calls);
-        self::assertContains('Slack channel list truncated at the page cap.', $this->logger->messages());
+        self::assertContains(['level' => 'warning', 'message' => 'Slack channel list truncated at the page cap.', 'context' => ['installation' => 'default:' . Fake::TEAM, 'channels' => 2, 'max_pages' => 2]], $this->logger->records);
+        $this->responses = [];
+        self::assertCount(2, $this->directory(maxPages: 2)->postableChannels($this->orgA, $this->teamA()), 'the cut list is cached as it is');
     }
 
     public function testCacheHitExpiryRefreshAndForget(): void

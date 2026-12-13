@@ -20,7 +20,9 @@ interface SlackChannelDirectoryInterface
     /**
      * Public channels and the private channels the bot is a member of, archived ones excluded, sorted by name. Read
      * from a short cache keyed by owner scope and workspace (`channels.cache_ttl`); `$refresh` skips the cached list
-     * and stores a fresh one.
+     * and stores a fresh one. Each refresh costs up to `channels.max_pages` calls of the workspace's shared Slack
+     * budget: rate-limit it per scope. A list cut at `channels.max_pages` is returned and cached as it is (a warning
+     * is logged).
      *
      * @param SlackOwnerScope $scope host owner scope (tenant) asking
      * @param SlackInstallationKey $installation workspace installation; it must be bound to `$scope`

@@ -128,6 +128,7 @@ final class InstallationsWiringTest extends TestCase
     {
         $standard = $this->load([]);
         self::assertFalse($standard->has(SlackChannelDirectoryInterface::class), 'no owner scopes, no channel picker');
+        self::assertSame(SlackApiClient::class, (string) $standard->getAlias(SlackChannelListerInterface::class), 'the low-level page reader is always there');
 
         $container = $this->load(['installations' => ['binding_store' => 'app.bindings'], 'channels' => ['cache_ttl' => 300, 'max_pages' => 4, 'cache_pool' => '@cache.slack']]);
         self::assertSame(SlackChannelDirectory::class, (string) $container->getAlias(SlackChannelDirectoryInterface::class));

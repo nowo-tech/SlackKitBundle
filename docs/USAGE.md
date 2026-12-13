@@ -157,8 +157,15 @@ foreach ($channels as $channel) {
   [SECURITY.md](SECURITY.md#channel-listing-19-spec-275)), `SlackAuthException`, `not_installed`.
 - Check on save that a picked channel id is still in `postableChannels($scope, $workspace)`; never accept a
   workspace or channel id the user did not get from this list.
-- `SlackChannelListerInterface::listChannels($key, ?$cursor, $limit)` (implemented by the API client) reads one page
-  without the scope check or the cache, for single-tenant hosts.
+- **Refresh budget:** `refresh: true` asks Slack again and costs up to `channels.max_pages` calls of
+  `conversations.list`, whose Tier-2 rate limit is shared by every scope bound to the workspace. Rate-limit refreshes
+  per scope in the host (for example a Symfony RateLimiter keyed by scope) and let the cache serve the rest.
+- A workspace with more than `channels.max_pages` × 200 channels gives a list **cut at the cap**, which is returned
+  and cached as it is; a warning (`Slack channel list truncated at the page cap.`) is logged. Raise `max_pages` if it
+  appears.
+- `SlackChannelListerInterface::listChannels($key, ?$cursor, $limit)` (always registered, implemented by the API
+  client) is the **low-level** page reader: no owner-scope or binding check and no cache, for whatever workspace the
+  key names. Never pass it a key chosen by a tenant; multi-tenant hosts use `SlackChannelDirectoryInterface`.
 
 The bundle exposes no HTTP endpoint for the list: call the service from the host's own controller, behind its own
 access check.
@@ -241,7 +248,9 @@ final class AssignIssue implements SlackActionHandlerInterface
     public function handle(SlackInteraction $interaction): SlackInteractionReply
     {
         $assignee = ($interaction->data['me'] ?? false) === true ? $interaction->actor?->accountId : $interaction->string('a');
-        // Which issue: from the message (channel + ts stored when it was posted), not from the option.
+        // Which issue: from the message, not from the option. Look it up by (workspace, channel, ts) within the
+        // tenant bound to $interaction->installation — never by ts alone: an option value can be replayed on
+        // another message with the same action_id and workspace while it is valid.
         // Check the actor may triage that issue and that $assignee may be assigned, then assign.
     }
 }

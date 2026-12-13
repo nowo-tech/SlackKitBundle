@@ -64,6 +64,9 @@ All notable changes to this project are documented here. The format follows
   `channels:read` and `groups:read`.
 - `SlackChannelListerInterface::listChannels(SlackInstallationKey, ?string $cursor, int $limit)` (one page,
   `SlackChannelPage`), implemented by `SlackApiClient`; `conversations.list` is sent form-encoded.
+- `SlackChannelListerInterface` is always registered (next to `SlackApiClientInterface`) and documented as the
+  low-level reader without scope or binding checks. The channel cache key is a SHA-256 of (scope, workspace). A list
+  cut at `channels.max_pages` is cached as it is and logged as a warning.
 - `nowo_slack_kit.channels` configuration (`cache_ttl`, `max_pages`, `cache_pool`).
 - `Blocks::staticSelect(string $actionId, array $options, ?string $placeholder = null, ?array $initialOption = null)`
   and `Blocks::option(string $text, string $value, ?string $description = null)` (Symfony Beacon spec 275 T001 /

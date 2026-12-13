@@ -97,6 +97,11 @@ body, header or signature.
   against the select's `action_id` and the click's workspace, and dispatches it to the same handler as a button. An
   unsigned option value is always refused (never resolved by the legacy policy), and `Blocks::option()` refuses to
   build one. The 150-character cap of option values limits the signed data, not the MAC (still 128 bits).
+- **Replay across messages (accepted by design):** an option (or button) value is not bound to one message. Within
+  its TTL it can be replayed on another message carrying the same `action_id` in the same workspace, by a member who
+  can click there. Handlers must therefore take the target (the issue) from the clicked message and look it up by
+  (workspace, channel, ts) within the tenant bound to the installation, never by `ts` alone, and check the actor's
+  permission on that target.
 
 ## Account linking
 
@@ -217,7 +222,9 @@ scopes to the Slack app and re-authorise it (reinstall) to get a token with them
 | One tenant reads another's cached list | Cache key = hash of (scope, workspace); entries are plain arrays validated on read (malformed or future entries are ignored) |
 | Token in logs, exceptions or the cache | The token is only sent in the `Authorization` header; log lines carry the installation key, method, error code and counts; the cache holds ids, names and flags only |
 | Request or tenant state in a worker | The directory is a readonly service without memo; the list lives in the shared pool, keyed per tenant |
-| Retry storm on a picker | A 429 is remembered per (installation, method) until `Retry-After`; a partial list is never cached |
+| Retry storm on a picker | A 429 is remembered per (installation, method) until `Retry-After`; a list interrupted by an error is never cached. **Host:** rate-limit `refresh: true` per scope — each refresh costs up to `channels.max_pages` calls of the workspace's Tier-2 budget, shared by every scope bound to it |
+| Very large workspace | A list cut at `channels.max_pages` is returned and cached as it is, with a warning log; raise the cap if it appears |
+| A tenant lists another workspace through the low-level reader | `SlackChannelListerInterface` (always registered) does **no** scope or binding check and lists whatever workspace its key names. Multi-tenant hosts MUST use `SlackChannelDirectoryInterface` and never pass a tenant-chosen key to the lister |
 
 The list tells which channels exist; a host still decides who may see it (render it only to users allowed to manage
 the tenant's alerts) and re-checks a picked channel against the list on save.

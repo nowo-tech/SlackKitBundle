@@ -418,6 +418,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackApiClientInterface::class, SlackApiClient::class)->setPublic(true);
+        // Low-level page reader (1.9): no scope or binding check; multi-tenant hosts use SlackChannelDirectoryInterface.
+        $container->setAlias(SlackChannelListerInterface::class, SlackApiClient::class)->setPublic(true);
         // Audit FS-L2: the webhook URL is a bearer secret; its client has no logger and is not traced by the profiler.
         $container->setDefinition(self::WEBHOOK_HTTP_CLIENT, (new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create']));
         $container->setDefinition(IncomingWebhookClient::class, (new Definition(IncomingWebhookClient::class, [
@@ -450,7 +452,6 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackChannelDirectoryInterface::class, SlackChannelDirectory::class)->setPublic(true);
-        $container->setAlias(SlackChannelListerInterface::class, SlackApiClient::class)->setPublic(true);
     }
 
     /**

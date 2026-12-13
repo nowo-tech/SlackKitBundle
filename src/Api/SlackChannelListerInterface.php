@@ -9,8 +9,11 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 
 /**
  * `conversations.list` (1.9, Symfony Beacon spec 275), one page at a time. Implemented by {@see SlackApiClient}; a
- * separate interface so {@see SlackApiClientInterface} implementations of the host keep working. Multi-tenant hosts
- * use {@see SlackChannelDirectoryInterface}, which checks the owner scope's binding and caches the whole list.
+ * separate interface so {@see SlackApiClientInterface} implementations of the host keep working.
+ *
+ * Low-level: it checks no owner scope and no binding, and caches nothing; it lists whatever workspace the key names.
+ * Multi-tenant hosts MUST use {@see SlackChannelDirectoryInterface}, which refuses a workspace not bound to the asking
+ * scope and caches the list per scope and workspace.
  */
 interface SlackChannelListerInterface
 {

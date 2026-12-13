@@ -88,7 +88,8 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
             $cursor = $page->nextCursor;
         } while ($cursor !== null && ++$pages < max(1, $this->maxPages));
         if ($cursor !== null) {
-            $this->logger->info('Slack channel list truncated at the page cap.', ['installation' => $bound->key(), 'channels' => count($channels)]);
+            // The cut list is cached as it is (channels.max_pages); a warning so operators raise the cap.
+            $this->logger->warning('Slack channel list truncated at the page cap.', ['installation' => $bound->key(), 'channels' => count($channels), 'max_pages' => $this->maxPages]);
         }
 
         $list = array_values($channels);
@@ -125,7 +126,7 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
 
     private function key(SlackOwnerScope $scope, SlackInstallationKey $installation): string
     {
-        return 'nowo_slack_kit.ch.' . hash('xxh128', $scope->key() . '|' . $installation->workspaceKey());
+        return 'nowo_slack_kit.ch.' . hash('sha256', $scope->key() . '|' . $installation->workspaceKey());
     }
 
     /**
