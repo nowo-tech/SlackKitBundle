@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.10.0](#to-1100)
   - [To 1.10.0 (REQ-RUNTIME-004)](#to-1100-req-runtime-004)
 - [To 1.9.0](#to-190)
 - [To 1.8.0](#to-180)
@@ -31,6 +32,14 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.10.0
+
+From **1.9.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
 
 ### To 1.10.0 (REQ-RUNTIME-004)
 
