@@ -54,6 +54,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
+- composer.lock refreshed within the existing constraints (dev tooling and transitive packages).
+
 ## [1.9.0] - 2026-12-14
 
 ### Added
