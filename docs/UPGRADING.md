@@ -50,6 +50,13 @@ To serve `default_locale`, `api.*`, `rate_limit.*`, `channels.cache_ttl` and `ch
   and edit the new `slack_kit` section in the settings admin (empty fields keep the configured values);
 - or alias `Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface` to your own provider.
 
+`nowo-tech/instance-settings-bundle` below **1.25** now conflicts (composer.json `conflict`, as in ChatKit and
+TranslationYamlTools): if you use it (also for the `slack` credentials section), update it with
+`composer update nowo-tech/instance-settings-bundle`. Hosts without it are not affected.
+
+`credentials.settings_section: slack_kit` is refused together with `runtime_settings.source: instance_settings` (the
+name of the runtime settings section).
+
 A saved value applies to the next Slack call or channel list, also in FrankenPHP worker mode. Security controls stay
 env-only: see [CONFIGURATION.md](CONFIGURATION.md#runtime-settings-req-runtime-004) and
 [SECURITY.md](SECURITY.md#runtime-settings-and-env-only-controls-110).

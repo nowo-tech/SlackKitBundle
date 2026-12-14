@@ -67,8 +67,8 @@ final class RuntimeSettingsTest extends TestCase
 
     public function testEveryValueIsClampedToItsRange(): void
     {
-        $low = new SlackKitConfig('x', 0.1, -3.0, 1, 0, 0, -1, 0);
-        self::assertSame('en', $low->defaultLocale, 'malformed locale: default');
+        $low = new SlackKitConfig('', 0.1, -3.0, 1, 0, 0, -1, 0);
+        self::assertSame('en', $low->defaultLocale, 'empty locale: default');
         self::assertSame(1.0, $low->apiTimeout);
         self::assertSame(1.0, $low->apiMaxDuration);
         self::assertSame(65_536, $low->apiMaxResponseBytes);
@@ -113,6 +113,10 @@ final class RuntimeSettingsTest extends TestCase
 
     public function testConfiguredProviderKeepsTheConfiguration(): void
     {
+        // Audit ZJP-L1: the configured locale passes through as in 1.9, even outside LOCALE_PATTERN.
+        self::assertSame('en_US.UTF-8', (new ConfiguredSlackKitConfigProvider('en_US.UTF-8'))->current()->defaultLocale);
+        self::assertSame('EN', (new ConfiguredSlackKitConfigProvider('EN'))->current()->defaultLocale);
+        self::assertSame('en_US.UTF-8', (new ConfiguredSlackKitConfigProvider('en_US.UTF-8'))->current()->with(defaultLocale: 'bad locale!')->defaultLocale, 'a malformed database value keeps the configured one');
         $provider = new ConfiguredSlackKitConfigProvider('de', 6.0, 11.0, 200_000, 120, 4, 60, 3);
         self::assertSame($provider->current(), $provider->current(), 'built once: env and YAML are fixed');
         self::assertEquals(new SlackKitConfig('de', 6.0, 11.0, 200_000, 120, 4, 60, 3), $provider->current());

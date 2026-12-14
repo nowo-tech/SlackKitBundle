@@ -211,6 +211,7 @@ final class ExtensionTest extends TestCase
         yield 'host section with the instance_settings store' => [['credentials' => ['settings_section' => true]], InvalidConfigurationException::class];
         yield 'host section with the memory store' => [['credentials' => ['store' => 'memory', 'settings_section' => true], 'ingress' => ['enabled' => false]], InvalidConfigurationException::class];
         yield 'host section without instance settings' => [['credentials' => ['store' => 'app.slack_store', 'settings_section' => true]], LogicException::class, ['Nope\\Missing']];
+        yield 'runtime settings section name taken by the credentials section (ZJP-I1)' => [['credentials' => ['settings_section' => 'slack_kit'], 'runtime_settings' => ['source' => 'instance_settings']], InvalidConfigurationException::class];
         yield 'runtime settings from instance settings without the bundle' => [['credentials' => ['store' => 'memory'], 'ingress' => ['enabled' => false], 'runtime_settings' => ['source' => 'instance_settings']], InvalidConfigurationException::class, ['Nope\\Missing']];
     }
 

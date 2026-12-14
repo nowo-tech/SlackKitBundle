@@ -240,6 +240,10 @@ an admin who edits settings cannot send a token or user data elsewhere. `SlackKi
 configuration ranges and drops a malformed locale; the Instance Settings provider reads only these keys, logs no
 stored value, and falls back to the configuration when the store fails.
 
+An admin of the `slack_kit` section can change latency and load only within those fixed ranges (for example a
+Slack call of at most 30 s, at most 50 channel pages per list, at most 20 Messenger deliveries): the ranges are part
+of the code, not of the database, so the worst case is bounded.
+
 Env-only (read when the container is built, never from the database), and why:
 
 - **Signature and replay checks of unauthenticated requests**: `ingress.max_skew_seconds`, `max_secret_candidates`,

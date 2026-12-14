@@ -473,6 +473,8 @@ The container build fails when:
 - `ingress.async` without `symfony/messenger`, `notifier.enabled` without `symfony/notifier`,
   `credentials.store: instance_settings` or `credentials.settings_section: true` without InstanceSettingsBundle;
 - `credentials.settings_section: true` with the `instance_settings` or `memory` store;
+- `runtime_settings.source: instance_settings` without InstanceSettingsBundle, or with
+  `credentials.settings_section: slack_kit` (the runtime settings section name);
 - `legacy_value_key` without `legacy_until` and `legacy_action_map`, a literal `legacy_until` that is not a strict
   UTC instant (`2026-12-05T00:00:00Z`), or a `legacy_action_map` target `nowo_slack_kit.link.confirm`;
 - the replay lock factory (`ingress.replay_lock_factory`) does not exist, or, while `kernel.debug` is false outside
@@ -522,7 +524,7 @@ section.
 
 | Key | Configuration | Type and range | Default | Secret | Env-only |
 | --- | --- | --- | --- | --- | --- |
-| `default_locale` | `default_locale` | string, a locale (`en`, `es`, `pt_BR`…; anything else keeps the configured one) | `en` | no | no |
+| `default_locale` | `default_locale` | string; the configured value passes through as in 1.9, a database value must be a locale (`en`, `es`, `pt_BR`…; anything else keeps the configured one) | `en` | no | no |
 | `api_timeout` | `api.timeout` | float, 1..30 s | `5.0` | no | no |
 | `api_max_duration` | `api.max_duration` | float, 1..30 s (link-from-click locks last this + 10 s) | `10.0` | no | no |
 | `api_max_response_bytes` | `api.max_response_bytes` | int, 65 536..8 388 608 | `1048576` | no | no |

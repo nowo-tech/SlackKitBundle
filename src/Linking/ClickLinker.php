@@ -168,10 +168,11 @@ final readonly class ClickLinker implements ClickLinkerInterface
         }
         $keys = [self::pairLockKey($verified->installation->app, $verified->team, $verified->user), 'nowo_slack_kit.link_account.' . hash('sha256', $verified->installation->app . '|' . $accountId . '|' . $verified->team->value)];
         sort($keys);
-        $held = [];
+        $held    = [];
+        $lockTtl = $this->settings?->current()->lockTtl() ?? $this->lockTtl; // One read for both locks (audit ZJP-I3).
         try {
             foreach ($keys as $key) {
-                $lock = $this->locks->createLock($key, $this->settings?->current()->lockTtl() ?? $this->lockTtl, false); // Released below, never by a destructor.
+                $lock = $this->locks->createLock($key, $lockTtl, false); // Released below, never by a destructor.
                 if (!$lock->acquire(false)) {
                     return LinkResult::Busy; // Another confirmation for this member or account is running.
                 }

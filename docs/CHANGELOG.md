@@ -71,6 +71,11 @@ All notable changes to this project are documented here. The format follows
   secret flag, env-only flag and source; docs/CONFIGURATION.md has the same table. Security controls, wiring switches,
   rate limiters, token lifetimes and `kernel.secret` are env-only and never read from the database.
 - `SlackApiClient::USER_AGENT` (the default `User-Agent`, unchanged).
+- `conflict` with `nowo-tech/instance-settings-bundle` < 1.25 (the version the runtime settings provider and section
+  are tested with).
+- The configured `default_locale` is passed through unchanged, as in 1.9 (`en_US.UTF-8` keeps working); only a locale
+  from the database must match `SlackKitConfig::LOCALE_PATTERN`. `credentials.settings_section: slack_kit` with
+  `runtime_settings.source: instance_settings` fails the build (pre-tag audit ZJP).
 - Each consumer takes an optional trailing `?SlackKitConfigProviderInterface $settings` constructor argument; without
   it the configured values apply as before (no BC break).
 

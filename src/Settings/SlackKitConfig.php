@@ -16,7 +16,10 @@ use function preg_match;
  *
  * The bundle validates and clamps here every value it receives from a provider (rule 9, a provider is never
  * trusted): numbers are clamped to the ranges of the `nowo_slack_kit` configuration (a non-finite float falls back
- * to the default), and a malformed locale falls back to the default locale. None of these settings deletes data or
+ * to the default). The locale given to the constructor is passed through as the 1.9 configuration did (only an empty
+ * one becomes the default, audit ZJP-L1: `en_US.UTF-8` in a host configuration keeps working); a locale that comes
+ * from the database goes through {@see self::with()} or {@see self::isLocale()}, which accept only
+ * {@see self::LOCALE_PATTERN}. None of these settings deletes data or
  * controls security: the security controls of the bundle are env-only ({@see SlackKitSettings}).
  */
 final readonly class SlackKitConfig
@@ -67,7 +70,7 @@ final readonly class SlackKitConfig
     public int $channelsMaxPages;
 
     /**
-     * Every value is clamped to its documented range (see the class constants).
+     * Every number is clamped to its documented range (see the class constants); an empty locale becomes the default.
      */
     public function __construct(
         string $defaultLocale = self::DEFAULT_LOCALE,
@@ -79,7 +82,7 @@ final readonly class SlackKitConfig
         int $channelsCacheTtl = self::DEFAULT_CHANNELS_CACHE_TTL,
         int $channelsMaxPages = self::DEFAULT_CHANNELS_MAX_PAGES,
     ) {
-        $this->defaultLocale       = self::isLocale($defaultLocale) ? $defaultLocale : self::DEFAULT_LOCALE;
+        $this->defaultLocale       = $defaultLocale !== '' ? $defaultLocale : self::DEFAULT_LOCALE;
         $this->apiTimeout          = self::clampFloat($apiTimeout, self::MIN_API_TIMEOUT, self::MAX_API_TIMEOUT, self::DEFAULT_API_TIMEOUT);
         $this->apiMaxDuration      = self::clampFloat($apiMaxDuration, self::MIN_API_MAX_DURATION, self::MAX_API_MAX_DURATION, self::DEFAULT_API_MAX_DURATION);
         $this->apiMaxResponseBytes = self::clampInt($apiMaxResponseBytes, self::MIN_API_MAX_RESPONSE_BYTES, self::MAX_API_MAX_RESPONSE_BYTES);
@@ -90,7 +93,8 @@ final readonly class SlackKitConfig
     }
 
     /**
-     * A copy with the given values over these ones; null keeps the current value, and so does a malformed locale.
+     * A copy with the given values over these ones (the database overlay): null keeps the current value, and so does a
+     * locale that does not match {@see self::LOCALE_PATTERN}.
      */
     public function with(
         ?string $defaultLocale = null,

@@ -11,8 +11,10 @@ namespace Nowo\SlackKitBundle\Settings;
  *
  * The bundle asks the port on every use (each Slack call, each channel list, each failed Messenger delivery, each
  * translated Slack text), never once when the container is built, so a value changed in the database applies to the
- * next use without a cache clear or a worker restart. The returned {@see SlackKitConfig} validates and clamps every
- * value itself: an implementation is never trusted.
+ * next use without a cache clear or a worker restart. The returned {@see SlackKitConfig} clamps every number itself:
+ * an implementation is never trusted. A provider that reads a locale from the database overlays it with
+ * {@see SlackKitConfig::with()} (or checks {@see SlackKitConfig::isLocale()}), as
+ * {@see InstanceSettingsSlackKitConfigProvider} does.
  *
  * Default implementations: {@see ConfiguredSlackKitConfigProvider} (bundle configuration and env, the 1.9 behaviour)
  * and, when the host sets `runtime_settings.source: instance_settings`, {@see InstanceSettingsSlackKitConfigProvider}

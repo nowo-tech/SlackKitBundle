@@ -68,6 +68,7 @@ use Nowo\SlackKitBundle\Settings\InstanceSettingsSlackKitConfigProvider;
 use Nowo\SlackKitBundle\Settings\SlackKitConfig;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
+use Nowo\SlackKitBundle\Settings\SlackKitSettings;
 use Nowo\SlackKitBundle\Settings\SlackSettingsNoticeProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
@@ -229,7 +230,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     private function registerConfigProvider(ContainerBuilder $container, array $config): void
     {
-        /* @var array{default_locale: string, runtime_settings: array{source: string}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int}} $config */
+        /* @var array{default_locale: string, runtime_settings: array{source: string}, credentials: array{settings_section: string|true}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int}} $config */
         $container->setDefinition(ConfiguredSlackKitConfigProvider::class, new Definition(ConfiguredSlackKitConfigProvider::class, [
             $config['default_locale'],
             $config['api']['timeout'],
@@ -244,6 +245,10 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         if ($config['runtime_settings']['source'] === 'instance_settings') {
             if (!interface_exists($this->instanceSettingsInterface)) {
                 throw new InvalidConfigurationException('nowo_slack_kit.runtime_settings.source is "instance_settings", but nowo-tech/instance-settings-bundle is not installed. Install and enable it, or use source "config".');
+            }
+            if ($config['credentials']['settings_section'] === SlackKitSettings::SECTION) {
+                // Audit ZJP-I1: the credentials section and the runtime settings section would share one name.
+                throw new InvalidConfigurationException(sprintf('nowo_slack_kit.credentials.settings_section cannot be "%s" with runtime_settings.source: instance_settings: that name is the runtime settings section. Choose another section name.', SlackKitSettings::SECTION));
             }
             $container->setDefinition(InstanceSettingsSlackKitConfigProvider::class, (new Definition(InstanceSettingsSlackKitConfigProvider::class, [
                 new Reference(InstanceSettingsInterface::class),
