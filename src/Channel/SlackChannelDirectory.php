@@ -11,6 +11,7 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationBindingStoreInterface;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackOwnerScope;
 use Nowo\SlackKitBundle\Id\SlackChannelId;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
@@ -50,6 +51,9 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
      * @param int $ttl seconds a list stays cached; 0 disables the cache
      * @param int $maxPages pages of {@see SlackChannelListerInterface::DEFAULT_PAGE_SIZE} read at most
      * @param LoggerInterface $logger PSR-3 logger (installation keys and counts only)
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set,
+     *                                                       `channels.cache_ttl` and `channels.max_pages` come from it
+     *                                                       on every list instead of `$ttl` and `$maxPages`
      */
     public function __construct(
         private SlackChannelListerInterface $lister,
@@ -59,6 +63,7 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
         private int $ttl = self::DEFAULT_TTL,
         private int $maxPages = self::DEFAULT_MAX_PAGES,
         private LoggerInterface $logger = new NullLogger(),
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -67,11 +72,14 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
      */
     public function postableChannels(SlackOwnerScope $scope, SlackInstallationKey $installation, bool $refresh = false): array
     {
-        $bound = $this->boundInstallation($scope, $installation);
-        $now   = $this->clock->now()->getTimestamp();
-        $item  = $this->pool->getItem($this->key($scope, $bound));
-        if (!$refresh && $this->ttl > 0 && $item->isHit()) {
-            $cached = $this->decode($item->get(), $now);
+        $bound    = $this->boundInstallation($scope, $installation);
+        $settings = $this->settings?->current();
+        $ttl      = $settings->channelsCacheTtl ?? $this->ttl;
+        $maxPages = $settings->channelsMaxPages ?? $this->maxPages;
+        $now      = $this->clock->now()->getTimestamp();
+        $item     = $this->pool->getItem($this->key($scope, $bound));
+        if (!$refresh && $ttl > 0 && $item->isHit()) {
+            $cached = $this->decode($item->get(), $now, $ttl);
             if ($cached !== null) {
                 return $cached;
             }
@@ -86,16 +94,16 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
                 $channels[$channel->id] ??= $channel;
             }
             $cursor = $page->nextCursor;
-        } while ($cursor !== null && ++$pages < max(1, $this->maxPages));
+        } while ($cursor !== null && ++$pages < max(1, $maxPages));
         if ($cursor !== null) {
             // The cut list is cached as it is (channels.max_pages); a warning so operators raise the cap.
-            $this->logger->warning('Slack channel list truncated at the page cap.', ['installation' => $bound->key(), 'channels' => count($channels), 'max_pages' => $this->maxPages]);
+            $this->logger->warning('Slack channel list truncated at the page cap.', ['installation' => $bound->key(), 'channels' => count($channels), 'max_pages' => $maxPages]);
         }
 
         $list = array_values($channels);
         usort($list, static fn (SlackChannel $a, SlackChannel $b): int => strcasecmp($a->name, $b->name) ?: strcmp($a->id, $b->id));
-        if ($this->ttl > 0) {
-            $item->set($this->encode($list, $now))->expiresAfter($this->ttl);
+        if ($ttl > 0) {
+            $item->set($this->encode($list, $now))->expiresAfter($ttl);
             $this->pool->save($item);
         }
 
@@ -149,9 +157,9 @@ final readonly class SlackChannelDirectory implements SlackChannelDirectoryInter
      *
      * @return list<SlackChannel>|null
      */
-    private function decode(mixed $value, int $now): ?array
+    private function decode(mixed $value, int $now, int $ttl): ?array
     {
-        if (!is_array($value) || !is_int($value['at'] ?? null) || !is_array($value['channels'] ?? null) || $now >= $value['at'] + $this->ttl || $value['at'] > $now) {
+        if (!is_array($value) || !is_int($value['at'] ?? null) || !is_array($value['channels'] ?? null) || $now >= $value['at'] + $ttl || $value['at'] > $now) {
             return null;
         }
         $channels = [];

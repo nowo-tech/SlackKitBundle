@@ -16,6 +16,18 @@ settings:
         notice_off: "Slack is niet geconfigureerd: sla een bot-token en een ondertekeningsgeheim op."
         notice_no_team: "De werkruimte-ID ontbreekt: klikken worden geweigerd tot die is ingesteld (\"Verbinding testen\" vult hem in)."
         notice_host_store: "Deze gegevens zijn de standaardinstallatie. De app verwijderen of het token intrekken in Slack wist ze niet: verwijder hier het opgeslagen bot-token om de verbinding te verbreken."
+    slack_kit:
+        label: "Slack Kit-runtime-instellingen"
+        intro: "Grenzen van de Slack-aanroepen en de kanaalkiezer. Laat een veld leeg om de bundleconfiguratie te gebruiken."
+        default_locale: "Standaardtaal"
+        default_locale_help: "Taal van de Slack-teksten als het account er geen heeft (en, es, pt_BR…)."
+        api_timeout: "Inactiviteitstime-out van een Slack-aanroep (seconden, 1–30)"
+        api_max_duration: "Maximale duur van een Slack-aanroep (seconden, 1–30)"
+        api_max_response_bytes: "Grootste Slack-antwoord (bytes, 65536–8388608)"
+        rate_limit_max_retry_after: "Langste gerespecteerde Retry-After (seconden, 1–3600)"
+        rate_limit_max_attempts: "Afleveringen van een door Slack beperkt Messenger-bericht (1–20)"
+        channels_cache_ttl: "Cache van de kanaallijst (seconden, 0–3600; 0 schakelt hem uit)"
+        channels_max_pages: "Maximaal gelezen kanaalpagina's (1–50)"
 flash:
     test_rate_limited: "Te veel verbindingstests. Probeer het later opnieuw."
     test_failed: "Slack weigerde de verbindingstest: %error%."

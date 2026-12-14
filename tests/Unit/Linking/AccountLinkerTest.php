@@ -21,16 +21,21 @@ use Nowo\SlackKitBundle\Interaction\SlackInteraction;
 use Nowo\SlackKitBundle\Linking\AccountLinker;
 use Nowo\SlackKitBundle\Linking\ConfirmLinkHandler;
 use Nowo\SlackKitBundle\Linking\LinkResult;
+use Nowo\SlackKitBundle\Settings\SlackKitConfig;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
 use Nowo\SlackKitBundle\Tests\Support\FakeIdentityStore;
+use Nowo\SlackKitBundle\Tests\Support\MutableConfigProvider;
 use Nowo\SlackKitBundle\Tests\Support\RecordingApi;
 use Nowo\SlackKitBundle\Tests\Support\RecordingDispatcher;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use ReflectionMethod;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 use Symfony\Component\RateLimiter\Storage\CacheStorage;
+use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
  * Contract §8: claims, proven claims, release, confirmation and its match matrix, limiters, unlink.
@@ -258,6 +263,39 @@ final class AccountLinkerTest extends TestCase
         self::assertNull($this->events->of(SlackAccountUnlinkedEvent::class)[1]->slackUserId);
     }
 
+    public function testDefaultLocaleComesFromTheRuntimeSettingsOnEachMessage(): void
+    {
+        // REQ-RUNTIME-004 (1.10): a locale saved while the worker runs applies to the next Slack text.
+        $translator = new class implements TranslatorInterface {
+            /** @var list<string|null> */
+            public array $locales = [];
+
+            /**
+             * @param array<string, mixed> $parameters
+             */
+            public function trans(string $id, array $parameters = [], ?string $domain = null, ?string $locale = null): string
+            {
+                $this->locales[] = $locale;
+
+                return $id;
+            }
+
+            public function getLocale(): string
+            {
+                return 'en';
+            }
+        };
+        $settings = new MutableConfigProvider(new SlackKitConfig('es'));
+        $linker   = $this->linker(translator: $translator, settings: $settings);
+        // A text without an account locale (a refused confirmation) uses default_locale.
+        $trans = new ReflectionMethod($linker, 'trans');
+        $trans->invoke($linker, 'slack.confirm.refused', null);
+        $settings->config = $settings->config->with(defaultLocale: 'fr');
+        $trans->invoke($linker, 'slack.confirm.refused', null);
+        $trans->invoke($linker, 'slack.confirm.linked', 'de');
+        self::assertSame(['es', 'fr', 'de'], $translator->locales);
+    }
+
     public function testResultsMapToFlashes(): void
     {
         self::assertSame('link.result.in_use', LinkResult::InUse->translationKey());
@@ -265,7 +303,7 @@ final class AccountLinkerTest extends TestCase
         self::assertFalse(LinkResult::RateLimited->isSuccess());
     }
 
-    private function linker(bool $emailLookup = true, int $limit = 10, ?int $perAccount = null, ?LegacyValuePolicy $legacy = null): AccountLinker
+    private function linker(bool $emailLookup = true, int $limit = 10, ?int $perAccount = null, ?LegacyValuePolicy $legacy = null, ?TranslatorInterface $translator = null, ?SlackKitConfigProviderInterface $settings = null): AccountLinker
     {
         $factory = static fn (string $id, int $l): RateLimiterFactory => new RateLimiterFactory(['id' => $id, 'policy' => 'fixed_window', 'limit' => $l, 'interval' => '1 hour'], new CacheStorage(new ArrayAdapter()));
 
@@ -286,10 +324,12 @@ final class AccountLinkerTest extends TestCase
             $emailLookup,
             SlackInstallationKey::default(),
             $this->events,
-            null,
+            $translator,
             'en',
             new NullLogger(),
             $legacy,
+            null,
+            $settings,
         );
     }
 

@@ -29,12 +29,18 @@ security switches must be literal booleans (REQ-SF-006).
 - [Messenger](#messenger)
 - [Build-time refusals](#build-time-refusals)
 - [Environment variables](#environment-variables)
+- [Runtime settings (REQ-RUNTIME-004)](#runtime-settings-req-runtime-004)
+  - [Settings table](#settings-table)
+  - [Serving them from the database](#serving-them-from-the-database)
 
 ## Full reference with defaults
 
 ```yaml
 nowo_slack_kit:
     default_locale: en                # Slack-side texts when the account has no locale
+
+    runtime_settings:
+        source: config                # config | instance_settings (1.10, REQ-RUNTIME-004; env-only)
 
     api:
         timeout: 5.0                  # idle timeout, 1..30 s (REQ-RUNTIME-001)
@@ -467,6 +473,8 @@ The container build fails when:
 - `ingress.async` without `symfony/messenger`, `notifier.enabled` without `symfony/notifier`,
   `credentials.store: instance_settings` or `credentials.settings_section: true` without InstanceSettingsBundle;
 - `credentials.settings_section: true` with the `instance_settings` or `memory` store;
+- `runtime_settings.source: instance_settings` without InstanceSettingsBundle, or with
+  `credentials.settings_section: slack_kit` (the runtime settings section name);
 - `legacy_value_key` without `legacy_until` and `legacy_action_map`, a literal `legacy_until` that is not a strict
   UTC instant (`2026-12-05T00:00:00Z`), or a `legacy_action_map` target `nowo_slack_kit.link.confirm`;
 - the replay lock factory (`ingress.replay_lock_factory`) does not exist, or, while `kernel.debug` is false outside
@@ -495,3 +503,89 @@ environment see [Replay lock store in tests](#replay-lock-store-in-tests).
 
 With the default `instance_settings` store the bot token (`xoxb-PLACEHOLDER` in examples) and the signing secret are
 entered in the admin section and stored encrypted; no environment variable is needed.
+
+## Runtime settings (REQ-RUNTIME-004)
+
+Since 1.10 the env-style settings that are not security controls are served by one port,
+`Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface::current(): SlackKitConfig`. The bundle asks it on
+every use (each Slack call, each channel list, each failed Messenger delivery, each translated Slack text), never when
+the container is built, so a value saved in the database applies to the next use without a cache clear or a worker
+restart (FrankenPHP worker mode, no kernel reset). `SlackKitConfig` clamps every value to the ranges below: a
+provider is never trusted.
+
+The same list is exposed in code as `SlackKitSettings::SETTINGS` / `SlackKitSettings::settings()` (type, default,
+secret, env-only, source, configuration path, environment variable), and `SlackKitSettings::runtimeKeys()` lists the
+keys the port serves, so a host can build its settings screen or seed values generically.
+
+### Settings table
+
+**Served by the port (may come from the database).** The key is the Instance Settings field of the `slack_kit`
+section.
+
+| Key | Configuration | Type and range | Default | Secret | Env-only |
+| --- | --- | --- | --- | --- | --- |
+| `default_locale` | `default_locale` | string; the configured value passes through as in 1.9, a database value must be a locale (`en`, `es`, `pt_BR`…; anything else keeps the configured one) | `en` | no | no |
+| `api_timeout` | `api.timeout` | float, 1..30 s | `5.0` | no | no |
+| `api_max_duration` | `api.max_duration` | float, 1..30 s (link-from-click locks last this + 10 s) | `10.0` | no | no |
+| `api_max_response_bytes` | `api.max_response_bytes` | int, 65 536..8 388 608 | `1048576` | no | no |
+| `rate_limit_max_retry_after` | `rate_limit.max_retry_after` | int, 1..3600 s | `300` | no | no |
+| `rate_limit_max_attempts` | `rate_limit.max_attempts` | int, 1..20 | `3` | no | no |
+| `channels_cache_ttl` | `channels.cache_ttl` | int, 0..3600 s | `120` | no | no |
+| `channels_max_pages` | `channels.max_pages` | int, 1..50 | `10` | no | no |
+
+**Slack credentials from the encrypted installation store.** Not served by the port: the configuration value wins,
+and when it is null the installation store answers (the `slack` Instance Settings section by default, stored
+encrypted, or the host's `SlackInstallationStoreInterface`).
+
+| Key | Type | Default | Secret | Env-only |
+| --- | --- | --- | --- | --- |
+| `apps.<name>.signing_secret` (`SLACK_SIGNING_SECRET`) | string | null | yes | no |
+
+**Env-only (rule 6): read when the container is built, never from the database.**
+
+| Key | Type | Default | Secret | Why env-only |
+| --- | --- | --- | --- | --- |
+| `runtime_settings.source` | `config` \| `instance_settings` | `config` | no | selects the provider (wiring) |
+| `default_app`, `apps.<name>.client_id` | string | `default`, null | no | app identity and wiring |
+| `apps.<name>.app_id` | string | null | no | security: every request's `api_app_id` must match |
+| `apps.<name>.client_secret` (`SLACK_CLIENT_SECRET`) | string | null | yes | OAuth credential of "Add to Slack", `%env()%` only (see owner note in SECURITY.md) |
+| `credentials.store`, `credentials.settings_section` | string | `instance_settings`, `slack` | no | wiring of the installation store |
+| `installations.binding_store`, `actor_filter`, `oauth.enabled`, `oauth.authorizer`, `oauth.account_resolver`, `oauth.return_route` | string / bool | null / false | no | wiring and existence of routes |
+| `installations.own_app_actors` | bool | false | no | security: who may act for a click |
+| `installations.oauth.scopes`, `optional_scopes`, `state_ttl` | list / int | see reference | no | security: required grant and install-state lifetime |
+| `ingress.enabled`, `prefix`, `interactions_path`, `events_path`, `events_enabled`, `async`, `transport`, `replay_lock_factory`, `signing_secret_resolver` | bool / string | see reference | no | routes and wiring |
+| `ingress.max_body_bytes`, `max_skew_seconds`, `max_secret_candidates`, `resolver_actors` | int / bool | `1048576`, `300`, `2`, false | no | security: checks of unauthenticated requests before and during signature verification |
+| `interactions.value_ttl` | ISO-8601 duration | `P30D` | no | security: lifetime of signed button values |
+| `interactions.previous_secrets` | list | `[]` | yes | system signing keys (`kernel.secret` rotation) |
+| `interactions.legacy_value_key`, `legacy_action_map`, `legacy_until` (`SLACK_LEGACY_UNTIL`) | string / map | null / `[]` | no | security: the unsigned legacy window |
+| `linking.enabled`, `identity_store`, `account_resolver`, `return_route`, `rate_limiter_cache_pool`, `from_click.enabled`, `from_click.email_checker`, `from_click.manage_route`, `from_click.layout` | bool / string | see reference | no | wiring and routes |
+| `linking.claim_ttl`, `confirmation_ttl`, `email_lookup`, `from_click.ttl`, `from_click.allow_http` | duration / bool / int | `PT24H`, `PT24H`, false, `600`, false | no | security: link token lifetimes, e-mail lookup and http links |
+| `linking.*.limit` / `interval`, `linking.from_click.rate_limit.*`, `test_connection.rate_limit.*` | int / string | see reference | no | security: brute-force limiters, built when the container is built |
+| `test_connection.enabled`, `channels.cache_pool`, `notifier.enabled`, `ui.prefix` | bool / string | see reference | no | wiring and routes |
+
+`kernel.secret` (button values, link tokens, install state) is the application's signing key: env-only.
+
+### Serving them from the database
+
+- **Do nothing**: the configuration (and the `%env()%` values in it) serves the settings, exactly as in 1.9.
+- **Instance Settings** (`nowo-tech/instance-settings-bundle` installed and enabled):
+
+  ```yaml
+  nowo_slack_kit:
+      runtime_settings:
+          source: instance_settings
+  ```
+
+  The `slack_kit` section appears in the settings admin. Every field left empty falls back to the configuration;
+  a stored value outside its range is clamped, a malformed locale is ignored with a warning that does not quote it,
+  and a store that cannot be read falls back to the configuration (warning with the exception class only). Without
+  the bundle the build fails.
+- **Your own store**: alias the port to your service (no other override is needed):
+
+  ```yaml
+  services:
+      Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface: '@App\Slack\DbSlackKitConfigProvider'
+  ```
+
+  Return a `SlackKitConfig` (build it with named arguments or `->with(...)` over the configured one); the bundle
+  clamps it again. Keep the implementation worker-safe: no memo across requests, or reset it on `kernel.reset`.

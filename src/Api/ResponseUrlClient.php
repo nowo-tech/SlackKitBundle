@@ -6,6 +6,7 @@ namespace Nowo\SlackKitBundle\Api;
 
 use JsonException;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -30,10 +31,13 @@ final readonly class ResponseUrlClient implements ResponseUrlClientInterface
     /**
      * @param HttpClientInterface $http Symfony HttpClient (no logger, not traced)
      * @param ApiPolicy $policy timeouts and caps
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
+     *                                                       limits of each call come from it instead of `$policy`
      */
     public function __construct(
         private HttpClientInterface $http,
         private ApiPolicy $policy,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -45,12 +49,13 @@ final readonly class ResponseUrlClient implements ResponseUrlClientInterface
         if ($responseUrl->kind !== SlackSecret::RESPONSE_URL) {
             throw new SlackApiException('invalid_response_url');
         }
-        $cap = $this->policy->maxResponseBytes;
+        $policy = $this->policy();
+        $cap    = $policy->maxResponseBytes;
         try {
             $response = $this->http->request('POST', $responseUrl->reveal(), [
                 'json'          => $reply->toBody(),
-                'timeout'       => $this->policy->timeout,
-                'max_duration'  => $this->policy->maxDuration,
+                'timeout'       => $policy->timeout,
+                'max_duration'  => $policy->maxDuration,
                 'max_redirects' => 0,
                 // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
                 'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
@@ -63,7 +68,7 @@ final readonly class ResponseUrlClient implements ResponseUrlClientInterface
             if ($status === 429) {
                 $retryAfter = $response->getHeaders(false)['retry-after'][0] ?? '';
 
-                throw new SlackRateLimitedException(min($this->policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : SlackApiClient::DEFAULT_RETRY_AFTER));
+                throw new SlackRateLimitedException(min($policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : SlackApiClient::DEFAULT_RETRY_AFTER));
             }
             $body = trim($response->getContent(false));
         } catch (ExceptionInterface $e) {
@@ -93,5 +98,13 @@ final readonly class ResponseUrlClient implements ResponseUrlClientInterface
         }
 
         return is_string($data['error'] ?? null) && preg_match('/^[a-z0-9_]{1,64}$/', $data['error']) === 1 ? $data['error'] : 'unknown_error';
+    }
+
+    /**
+     * Transport limits of a call made now: the runtime settings when wired, else the configured policy.
+     */
+    private function policy(): ApiPolicy
+    {
+        return $this->settings?->current()->apiPolicy() ?? $this->policy;
     }
 }

@@ -63,6 +63,12 @@ use Nowo\SlackKitBundle\Notifier\SlackKitTransportFactory;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Routing\SlackKitRouteLoader;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\ConfiguredSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\InstanceSettingsSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\SlackKitConfig;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
+use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
+use Nowo\SlackKitBundle\Settings\SlackKitSettings;
 use Nowo\SlackKitBundle\Settings\SlackSettingsNoticeProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
@@ -150,7 +156,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{default_locale: string, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
+        /** @var array{default_locale: string, runtime_settings: array{source: string}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
         $this->assertSecretsFromEnvironment($container, $config);
@@ -163,6 +169,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         });
         $container->registerForAutoconfiguration(SlackSettingsNoticeProviderInterface::class)->addTag(NowoSlackKitBundle::NOTICE_TAG);
 
+        $this->registerConfigProvider($container, $config);
         $instanceSettings = $this->registerStore($container, $config['credentials'], $config['default_app']);
         $hostSection      = $this->registerHostSection($container, $config['credentials'], $config['default_app']);
         $bindings         = $this->registerBindings($container, $config['installations']['binding_store']);
@@ -209,8 +216,49 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
                 ->addTag('chatter.transport_factory'));
         }
         if (interface_exists($this->messageBusInterface)) {
-            $container->setDefinition(self::RETRY_MIDDLEWARE, new Definition(RateLimitRetryMiddleware::class, [$config['rate_limit']['max_attempts']]));
+            $container->setDefinition(self::RETRY_MIDDLEWARE, new Definition(RateLimitRetryMiddleware::class, [$config['rate_limit']['max_attempts'], new Reference(SlackKitConfigProviderInterface::class)]));
         }
+    }
+
+    /**
+     * 1.10 (REQ-RUNTIME-004): the settings port. {@see ConfiguredSlackKitConfigProvider} reads the processed
+     * configuration (an `%env()%` value is resolved at runtime, never decided here); with
+     * `runtime_settings.source: instance_settings` the Instance Settings provider and its `slack_kit` section are
+     * registered on top of it. The alias is set here, so a host alias in its own services wins.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerConfigProvider(ContainerBuilder $container, array $config): void
+    {
+        /* @var array{default_locale: string, runtime_settings: array{source: string}, credentials: array{settings_section: string|true}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int}} $config */
+        $container->setDefinition(ConfiguredSlackKitConfigProvider::class, new Definition(ConfiguredSlackKitConfigProvider::class, [
+            $config['default_locale'],
+            $config['api']['timeout'],
+            $config['api']['max_duration'],
+            $config['api']['max_response_bytes'],
+            $config['rate_limit']['max_retry_after'],
+            $config['rate_limit']['max_attempts'],
+            $config['channels']['cache_ttl'],
+            $config['channels']['max_pages'],
+        ]));
+        $default = ConfiguredSlackKitConfigProvider::class;
+        if ($config['runtime_settings']['source'] === 'instance_settings') {
+            if (!interface_exists($this->instanceSettingsInterface)) {
+                throw new InvalidConfigurationException('nowo_slack_kit.runtime_settings.source is "instance_settings", but nowo-tech/instance-settings-bundle is not installed. Install and enable it, or use source "config".');
+            }
+            if ($config['credentials']['settings_section'] === SlackKitSettings::SECTION) {
+                // Audit ZJP-I1: the credentials section and the runtime settings section would share one name.
+                throw new InvalidConfigurationException(sprintf('nowo_slack_kit.credentials.settings_section cannot be "%s" with runtime_settings.source: instance_settings: that name is the runtime settings section. Choose another section name.', SlackKitSettings::SECTION));
+            }
+            $container->setDefinition(InstanceSettingsSlackKitConfigProvider::class, (new Definition(InstanceSettingsSlackKitConfigProvider::class, [
+                new Reference(InstanceSettingsInterface::class),
+                new Reference(ConfiguredSlackKitConfigProvider::class),
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]))->addTag('monolog.logger', ['channel' => 'slack']));
+            $container->setDefinition(SlackKitRuntimeSettingsSection::class, (new Definition(SlackKitRuntimeSettingsSection::class))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
+            $default = InstanceSettingsSlackKitConfigProvider::class;
+        }
+        $container->setAlias(SlackKitConfigProviderInterface::class, $default)->setPublic(true);
     }
 
     /**
@@ -360,7 +408,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         }
 
         $container->setAlias(SlackInstallAuthorizerInterface::class, $oauth['authorizer']);
-        $container->setDefinition(SlackOAuthClient::class, new Definition(SlackOAuthClient::class, [new Reference(self::WEBHOOK_HTTP_CLIENT), new Reference(ApiPolicy::class)]));
+        $container->setDefinition(SlackOAuthClient::class, new Definition(SlackOAuthClient::class, [new Reference(self::WEBHOOK_HTTP_CLIENT), new Reference(ApiPolicy::class), new Reference(SlackKitConfigProviderInterface::class)]));
         $container->setAlias(SlackOAuthClientInterface::class, SlackOAuthClient::class);
         $container->setDefinition(InstallStateStore::class, new Definition(InstallStateStore::class, [
             (new Definition(SlackSecret::class))->setFactory([InstallStateStore::class, 'deriveKey'])->setArguments(['%kernel.secret%']),
@@ -416,6 +464,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('clock'),
             new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            SlackApiClient::USER_AGENT,
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackApiClientInterface::class, SlackApiClient::class)->setPublic(true);
         // Low-level page reader (1.9): no scope or binding check; multi-tenant hosts use SlackChannelDirectoryInterface.
@@ -425,12 +475,14 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->setDefinition(IncomingWebhookClient::class, (new Definition(IncomingWebhookClient::class, [
             new Reference(self::WEBHOOK_HTTP_CLIENT),
             new Reference(ApiPolicy::class),
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->setPublic(true));
         $container->setAlias(IncomingWebhookClientInterface::class, IncomingWebhookClient::class)->setPublic(true);
         // Spec 237 T000c: the response_url is a credential too (same logger-free client).
         $container->setDefinition(ResponseUrlClient::class, new Definition(ResponseUrlClient::class, [
             new Reference(self::WEBHOOK_HTTP_CLIENT),
             new Reference(ApiPolicy::class),
+            new Reference(SlackKitConfigProviderInterface::class),
         ]));
         $container->setAlias(ResponseUrlClientInterface::class, ResponseUrlClient::class)->setPublic(true);
     }
@@ -450,6 +502,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $channels['cache_ttl'],
             $channels['max_pages'],
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackChannelDirectoryInterface::class, SlackChannelDirectory::class)->setPublic(true);
     }
@@ -529,6 +582,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             $config['default_locale'],
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            null,
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
     }
 
@@ -629,6 +684,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference(LegacyValuePolicy::class),
             new Reference($config['ingress']['replay_lock_factory']),
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->setPublic(true)->addTag('monolog.logger', ['channel' => 'slack']));
         // Documented API (1.2, DDD P2): the bundle's own services use the interface id, so a host replacement applies everywhere.
         $container->setAlias(AccountLinkerInterface::class, AccountLinker::class)->setPublic(true);
@@ -688,11 +744,12 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $config['default_locale'],
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             $click['ttl'],
-            $config['api']['max_duration'] + 10.0,
+            $config['api']['max_duration'] + SlackKitConfig::LOCK_MARGIN,
+            new Reference(SlackKitConfigProviderInterface::class),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(ClickLinkerInterface::class, ClickLinker::class)->setPublic(true);
         $container->setAlias(SlackUserDirectoryInterface::class, SlackApiClient::class)->setPublic(true);
-        $container->getDefinition(InteractionRouter::class)->setArgument('$links', new Reference(ClickLinkerInterface::class));
+        $container->getDefinition(InteractionRouter::class)->replaceArgument(10, new Reference(ClickLinkerInterface::class));
         $container->setDefinition(ClickLinkController::class, (new Definition(ClickLinkController::class, [
             new Reference(ClickLinkerInterface::class),
             new Reference($config['linking']['account_resolver']),

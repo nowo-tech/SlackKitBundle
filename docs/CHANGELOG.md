@@ -54,6 +54,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Runtime settings through a provider port (REQ-RUNTIME-004): `Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface::current(): SlackKitConfig`
+  serves `default_locale`, `api.timeout`, `api.max_duration`, `api.max_response_bytes`, `rate_limit.max_retry_after`,
+  `rate_limit.max_attempts`, `channels.cache_ttl` and `channels.max_pages`. The Slack clients, the channel directory,
+  the Messenger retry middleware, the interactions router and the account linkers ask it on every use, so a value
+  saved in the database applies to the next use without a cache clear or a worker restart. `SlackKitConfig` clamps
+  every value to the configuration ranges (a provider is never trusted).
+- `ConfiguredSlackKitConfigProvider` (default: the bundle configuration, the 1.9 behaviour) and, with the new env-only
+  `runtime_settings.source: instance_settings`, `InstanceSettingsSlackKitConfigProvider` and the `slack_kit` Instance
+  Settings section (7 languages). It reads only the runtime keys, falls back field by field to the configuration and,
+  on a store error, to the whole configuration (the log carries the exception class only). A host can alias the port
+  to its own provider instead.
+- `SlackKitSettings::SETTINGS` / `settings()` / `runtimeKeys()`: every configuration setting with its type, default,
+  secret flag, env-only flag and source; docs/CONFIGURATION.md has the same table. Security controls, wiring switches,
+  rate limiters, token lifetimes and `kernel.secret` are env-only and never read from the database.
+- `SlackApiClient::USER_AGENT` (the default `User-Agent`, unchanged).
+- `conflict` with `nowo-tech/instance-settings-bundle` < 1.25 (the version the runtime settings provider and section
+  are tested with).
+- The configured `default_locale` is passed through unchanged, as in 1.9 (`en_US.UTF-8` keeps working); only a locale
+  from the database must match `SlackKitConfig::LOCALE_PATTERN`. `credentials.settings_section: slack_kit` with
+  `runtime_settings.source: instance_settings` fails the build (pre-tag audit ZJP).
+- Each consumer takes an optional trailing `?SlackKitConfigProviderInterface $settings` constructor argument; without
+  it the configured values apply as before (no BC break).
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.

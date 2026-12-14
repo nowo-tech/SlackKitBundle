@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Support;
 
-use LogicException;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\InstanceSettingsBundle\File\StoredSettingFile;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
@@ -12,6 +11,8 @@ use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use function array_key_exists;
 use function array_keys;
 use function is_bool;
+use function is_float;
+use function is_int;
 use function is_string;
 
 /**
@@ -47,12 +48,16 @@ final class FakeInstanceSettings implements InstanceSettingsInterface
 
     public function getInt(string $key): ?int
     {
-        throw new LogicException('Not used.');
+        $value = $this->get($key);
+
+        return is_int($value) ? $value : null;
     }
 
     public function getFloat(string $key): ?float
     {
-        throw new LogicException('Not used.');
+        $value = $this->get($key);
+
+        return is_int($value) || is_float($value) ? (float) $value : null;
     }
 
     public function getBool(string $key): bool

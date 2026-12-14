@@ -16,6 +16,18 @@ settings:
         notice_off: "Slack n'est pas configuré : enregistrez un jeton de bot et un secret de signature."
         notice_no_team: "L'ID de l'espace de travail manque : les clics sont refusés tant qu'il n'est pas défini (« Tester la connexion » le remplit)."
         notice_host_store: "Ces identifiants sont l'installation par défaut. Désinstaller l'application ou révoquer son jeton dans Slack ne les efface pas : supprimez ici le jeton de bot enregistré pour vous déconnecter."
+    slack_kit:
+        label: "Réglages d'exécution de Slack Kit"
+        intro: "Limites des appels à Slack et du sélecteur de canaux. Laissez un champ vide pour utiliser la configuration du bundle."
+        default_locale: "Langue par défaut"
+        default_locale_help: "Langue des textes côté Slack quand le compte n'en a pas (en, es, pt_BR…)."
+        api_timeout: "Délai d'inactivité d'un appel à Slack (secondes, 1–30)"
+        api_max_duration: "Durée maximale d'un appel à Slack (secondes, 1–30)"
+        api_max_response_bytes: "Plus grande réponse de Slack (octets, 65536–8388608)"
+        rate_limit_max_retry_after: "Plus long Retry-After respecté (secondes, 1–3600)"
+        rate_limit_max_attempts: "Livraisons d'un message Messenger limité par Slack (1–20)"
+        channels_cache_ttl: "Cache de la liste des canaux (secondes, 0–3600 ; 0 le désactive)"
+        channels_max_pages: "Pages de canaux lues au maximum (1–50)"
 flash:
     test_rate_limited: "Trop de tests de connexion. Réessayez plus tard."
     test_failed: "Slack a refusé le test de connexion : %error%."

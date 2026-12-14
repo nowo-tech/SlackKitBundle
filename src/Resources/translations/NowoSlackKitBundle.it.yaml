@@ -16,6 +16,18 @@ settings:
         notice_off: "Slack non è configurato: salva un token del bot e un segreto di firma."
         notice_no_team: "Manca l'ID dell'area di lavoro: i clic vengono rifiutati finché non è impostato («Prova connessione» lo compila)."
         notice_host_store: "Queste credenziali sono l'installazione predefinita. Disinstallare l'app o revocarne il token in Slack non le cancella: rimuovi qui il token del bot salvato per disconnetterti."
+    slack_kit:
+        label: "Impostazioni di esecuzione di Slack Kit"
+        intro: "Limiti delle chiamate a Slack e del selettore dei canali. Lascia vuoto un campo per usare la configurazione del bundle."
+        default_locale: "Lingua predefinita"
+        default_locale_help: "Lingua dei testi su Slack quando l'account non ne ha una (en, es, pt_BR…)."
+        api_timeout: "Timeout di inattività di una chiamata a Slack (secondi, 1–30)"
+        api_max_duration: "Durata massima di una chiamata a Slack (secondi, 1–30)"
+        api_max_response_bytes: "Risposta di Slack più grande (byte, 65536–8388608)"
+        rate_limit_max_retry_after: "Retry-After più lungo rispettato (secondi, 1–3600)"
+        rate_limit_max_attempts: "Consegne di un messaggio Messenger limitato da Slack (1–20)"
+        channels_cache_ttl: "Cache dell'elenco dei canali (secondi, 0–3600; 0 la disattiva)"
+        channels_max_pages: "Pagine di canali lette al massimo (1–50)"
 flash:
     test_rate_limited: "Troppi test di connessione. Riprova più tardi."
     test_failed: "Slack ha rifiutato il test di connessione: %error%."
