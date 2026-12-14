@@ -24,6 +24,7 @@ use Nowo\SlackKitBundle\Interaction\LegacyValuePolicy;
 use Nowo\SlackKitBundle\Interaction\SlackInteraction;
 use Nowo\SlackKitBundle\Interaction\SlackInteractionReply;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -63,6 +64,8 @@ final readonly class AccountLinker implements AccountLinkerInterface
      *                                       adoption) are still accepted; afterwards `c` is required
      * @param LockFactory|null $locks member locks shared with link-from-click (1.4, audit R2-D1;
      *                                `ingress.replay_lock_factory`)
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, `default_locale`
+     *                                                       comes from it on every use instead of `$defaultLocale`
      */
     public function __construct(
         private SlackIdentityStoreInterface $identities,
@@ -81,6 +84,7 @@ final readonly class AccountLinker implements AccountLinkerInterface
         private LoggerInterface $logger = new NullLogger(),
         private ?LegacyValuePolicy $legacy = null,
         private ?LockFactory $locks = null,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -308,6 +312,14 @@ final readonly class AccountLinker implements AccountLinkerInterface
 
     private function trans(string $key, ?string $locale): string
     {
-        return $this->translator?->trans($key, [], NowoSlackKitBundle::TRANSLATION_DOMAIN, $locale ?? $this->defaultLocale) ?? $key;
+        return $this->translator?->trans($key, [], NowoSlackKitBundle::TRANSLATION_DOMAIN, $locale ?? $this->defaultLocale()) ?? $key;
+    }
+
+    /**
+     * Locale of a Slack-side text built now: the runtime settings when wired, else the configured one.
+     */
+    private function defaultLocale(): string
+    {
+        return $this->settings?->current()->defaultLocale ?? $this->defaultLocale;
     }
 }

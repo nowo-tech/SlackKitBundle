@@ -90,7 +90,7 @@ final class InstallationsWiringTest extends TestCase
         self::assertSame('lock.factory', (string) $container->getDefinition(AccountLinker::class)->getArgument(15), 'the 1.2 flows share the member lock');
         self::assertSame(ClickLinker::class, (string) $container->getAlias(ClickLinkerInterface::class));
         self::assertTrue($container->getAlias(SlackUserDirectoryInterface::class)->isPublic());
-        self::assertSame(ClickLinkerInterface::class, (string) $container->getDefinition(InteractionRouter::class)->getArgument('$links'));
+        self::assertSame(ClickLinkerInterface::class, (string) $container->getDefinition(InteractionRouter::class)->getArgument(10));
         self::assertTrue($container->getDefinition(SlackKitRouteLoader::class)->getArgument(6));
         self::assertSame('app_integrations', $container->getDefinition(ClickLinkController::class)->getArgument(5));
     }

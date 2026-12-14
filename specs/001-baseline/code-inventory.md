@@ -1,7 +1,7 @@
 # Code inventory — 001-baseline
 
 **Last audited**: 2026-12-02 (sweep: 2026-11-05 baseline + later sources; `SlackSettingsSectionInstallation`, 1.8.0)
-**Scope**: every production file under `src/` (142 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
+**Scope**: every production file under `src/` (148 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
 
 ## Bundle / DI
 
@@ -222,6 +222,17 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | `src/Test/SlackInstallationBindingStoreContractTestCase.php` | Test support: contract test case of the binding store (`installations.binding_store`, spec 237 FR-001); extend it with an empty store (needs phpunit in the host) | FR-CRED-002 |
 | `src/Test/SlackMultiInstallationStoreContractTestCase.php` | The contract of an installation store that keeps several workspaces (spec 237: "Add to Slack" and own apps). | FR-CRED-002 |
 
+## Runtime settings (1.10, REQ-RUNTIME-004)
+
+| Source path | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `src/Settings/ConfiguredSlackKitConfigProvider.php` | Runtime settings: default provider: bundle configuration and env (the 1.9 behaviour) | FR-CFG-001 |
+| `src/Settings/InstanceSettingsSlackKitConfigProvider.php` | Runtime settings: opt-in provider: the `slack_kit` Instance Settings section over the configuration, runtime keys only, falls back on a store error | FR-CFG-001 |
+| `src/Settings/SlackKitConfig.php` | Runtime settings: validated and clamped runtime settings value object | FR-CFG-001 |
+| `src/Settings/SlackKitConfigProviderInterface.php` | Runtime settings: the settings port, asked on every use | FR-CFG-001 |
+| `src/Settings/SlackKitRuntimeSettingsSection.php` | Runtime settings: the `slack_kit` Instance Settings section (opt-in) | FR-CFG-001 |
+| `src/Settings/SlackKitSettings.php` | Runtime settings: declared settings map (type, default, secret, env-only, source) | FR-CFG-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -241,6 +252,7 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | UI and controllers | 9 | 9 |
 | Translations | 7 | 7 |
 | Sources added after the last baseline review (sweep 2026-11-16) | 41 | 41 |
-| **Total production sources** | **142** | **142** |
+| Runtime settings (1.10, REQ-RUNTIME-004) | 6 | 6 |
+| **Total production sources** | **148** | **148** |
 
-Audit command: `git ls-files src | wc -l` → **142** (2026-12-13, Unreleased 1.9); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
+Audit command: `git ls-files src | wc -l` → **148** (2026-12-14, Unreleased 1.10); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).

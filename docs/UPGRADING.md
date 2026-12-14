@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [To 1.10.0 (REQ-RUNTIME-004)](#to-1100-req-runtime-004)
 - [To 1.9.0](#to-190)
 - [To 1.8.0](#to-180)
 - [To 1.7.0](#to-170)
@@ -30,6 +31,28 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+### To 1.10.0 (REQ-RUNTIME-004)
+
+From **1.9.0** (minor): no breaking change, nothing to do when you do not opt in. The settings keep coming from your
+`nowo_slack_kit` configuration and its `%env()%` values.
+
+To serve `default_locale`, `api.*`, `rate_limit.*`, `channels.cache_ttl` and `channels.max_pages` from the database:
+
+- with `nowo-tech/instance-settings-bundle` installed, set
+
+  ```yaml
+  nowo_slack_kit:
+      runtime_settings:
+          source: instance_settings
+  ```
+
+  and edit the new `slack_kit` section in the settings admin (empty fields keep the configured values);
+- or alias `Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface` to your own provider.
+
+A saved value applies to the next Slack call or channel list, also in FrankenPHP worker mode. Security controls stay
+env-only: see [CONFIGURATION.md](CONFIGURATION.md#runtime-settings-req-runtime-004) and
+[SECURITY.md](SECURITY.md#runtime-settings-and-env-only-controls-110).
 
 ## To 1.9.0
 

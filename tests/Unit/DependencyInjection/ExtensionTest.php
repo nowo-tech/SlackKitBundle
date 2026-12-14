@@ -8,6 +8,8 @@ use LogicException;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\SlackKitBundle\Api\IncomingWebhookClient;
 use Nowo\SlackKitBundle\Api\IncomingWebhookClientInterface;
+use Nowo\SlackKitBundle\Api\ResponseUrlClient;
+use Nowo\SlackKitBundle\Api\SlackApiClient;
 use Nowo\SlackKitBundle\Controller\AccountLinkController;
 use Nowo\SlackKitBundle\Controller\TestConnectionController;
 use Nowo\SlackKitBundle\Credentials\InMemoryInstallationStore;
@@ -27,6 +29,10 @@ use Nowo\SlackKitBundle\Interaction\LegacyValuePolicy;
 use Nowo\SlackKitBundle\Linking\AccountLinker;
 use Nowo\SlackKitBundle\Notifier\SlackKitTransportFactory;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
+use Nowo\SlackKitBundle\Settings\ConfiguredSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\InstanceSettingsSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
+use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,6 +47,7 @@ use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBag;
 use Symfony\Component\DependencyInjection\ParameterBag\ParameterBag;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Notifier\Transport\TransportFactoryInterface;
@@ -204,6 +211,7 @@ final class ExtensionTest extends TestCase
         yield 'host section with the instance_settings store' => [['credentials' => ['settings_section' => true]], InvalidConfigurationException::class];
         yield 'host section with the memory store' => [['credentials' => ['store' => 'memory', 'settings_section' => true], 'ingress' => ['enabled' => false]], InvalidConfigurationException::class];
         yield 'host section without instance settings' => [['credentials' => ['store' => 'app.slack_store', 'settings_section' => true]], LogicException::class, ['Nope\\Missing']];
+        yield 'runtime settings from instance settings without the bundle' => [['credentials' => ['store' => 'memory'], 'ingress' => ['enabled' => false], 'runtime_settings' => ['source' => 'instance_settings']], InvalidConfigurationException::class, ['Nope\\Missing']];
     }
 
     /**
@@ -228,6 +236,26 @@ final class ExtensionTest extends TestCase
         self::assertTrue($fromEnv->hasDefinition(LegacyValuePolicy::class), 'legacy_until may come from SLACK_LEGACY_UNTIL');
     }
 
+    public function testRuntimeSettingsPort(): void
+    {
+        // REQ-RUNTIME-004 (1.10): the configured provider by default, aliased publicly so a host alias can replace it.
+        $container = $this->load(['default_locale' => 'es', 'api' => ['timeout' => 7.0], 'channels' => ['max_pages' => 4]]);
+        self::assertSame(ConfiguredSlackKitConfigProvider::class, (string) $container->getAlias(SlackKitConfigProviderInterface::class));
+        self::assertTrue($container->getAlias(SlackKitConfigProviderInterface::class)->isPublic());
+        self::assertSame(['es', 7.0, 10.0, 1_048_576, 300, 3, 120, 4], $container->getDefinition(ConfiguredSlackKitConfigProvider::class)->getArguments());
+        self::assertFalse($container->hasDefinition(InstanceSettingsSlackKitConfigProvider::class));
+        self::assertFalse($container->hasDefinition(SlackKitRuntimeSettingsSection::class));
+        foreach ([SlackApiClient::class => 8, InteractionRouter::class => 11, IncomingWebhookClient::class => 2, ResponseUrlClient::class => 2, NowoSlackKitExtension::RETRY_MIDDLEWARE => 1] as $id => $argument) {
+            $reference = $container->getDefinition($id)->getArgument($argument);
+            self::assertInstanceOf(Reference::class, $reference, $id);
+            self::assertSame(SlackKitConfigProviderInterface::class, (string) $reference, $id);
+        }
+
+        $opted = $this->load(['runtime_settings' => ['source' => 'instance_settings']]);
+        self::assertSame(InstanceSettingsSlackKitConfigProvider::class, (string) $opted->getAlias(SlackKitConfigProviderInterface::class));
+        self::assertTrue($opted->getDefinition(SlackKitRuntimeSettingsSection::class)->hasTag('nowo_instance_settings.section'));
+    }
+
     public function testIncomingWebhookClientInterfaceAlias(): void
     {
         $container = $this->load([]);
@@ -239,7 +267,7 @@ final class ExtensionTest extends TestCase
     public function testHardenedWiring(): void
     {
         $container = $this->load(['rate_limit' => ['max_attempts' => 5], 'ingress' => ['resolver_actors' => true], 'interactions' => ['legacy_until' => '2026-12-05T00:00:00+00:00']]);
-        self::assertSame([5], $container->getDefinition(NowoSlackKitExtension::RETRY_MIDDLEWARE)->getArguments());
+        self::assertSame(5, $container->getDefinition(NowoSlackKitExtension::RETRY_MIDDLEWARE)->getArgument(0));
         $webhook = $container->getDefinition(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT);
         self::assertSame([HttpClient::class, 'create'], $webhook->getFactory());
         self::assertSame([], $webhook->getTags(), 'not traced by the profiler, no logger');

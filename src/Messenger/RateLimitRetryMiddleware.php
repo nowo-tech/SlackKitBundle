@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Messenger;
 
 use Nowo\SlackKitBundle\Api\RecoverableSlackException;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
@@ -23,9 +24,12 @@ final readonly class RateLimitRetryMiddleware implements MiddlewareInterface
 {
     /**
      * @param int $maxAttempts deliveries before giving up (`rate_limit.max_attempts`, at least 1)
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, `rate_limit.max_attempts`
+     *                                                       comes from it on every use instead of `$maxAttempts`
      */
     public function __construct(
         private int $maxAttempts = 3,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -40,7 +44,7 @@ final readonly class RateLimitRetryMiddleware implements MiddlewareInterface
             return $stack->next()->handle($envelope, $stack);
         } catch (HandlerFailedException $e) {
             $attempt = 1 + ($envelope->last(RedeliveryStamp::class)?->getRetryCount() ?? 0);
-            if ($attempt >= $this->maxAttempts) {
+            if ($attempt >= ($this->settings?->current()->maxAttempts ?? $this->maxAttempts)) {
                 throw $e;
             }
             foreach ($e->getWrappedExceptions(RecoverableSlackException::class, true) as $limited) {

@@ -16,6 +16,18 @@ settings:
         notice_off: "Slack is not configured: save a bot token and a signing secret."
         notice_no_team: "The workspace id is missing: button clicks are refused until it is set (\"Test connection\" fills it in)."
         notice_host_store: "These credentials are the default installation. Uninstalling the app or revoking its token in Slack does not clear them: remove the saved bot token here to disconnect."
+    slack_kit:
+        label: "Slack Kit runtime settings"
+        intro: "Limits of the Slack calls and the channel picker. Leave a field empty to use the bundle configuration."
+        default_locale: "Default locale"
+        default_locale_help: "Language of the Slack-side texts when the account has none (en, es, pt_BR…)."
+        api_timeout: "Slack call idle timeout (seconds, 1–30)"
+        api_max_duration: "Slack call total duration cap (seconds, 1–30)"
+        api_max_response_bytes: "Largest Slack answer (bytes, 65536–8388608)"
+        rate_limit_max_retry_after: "Largest Retry-After honoured (seconds, 1–3600)"
+        rate_limit_max_attempts: "Deliveries of a rate-limited Messenger message (1–20)"
+        channels_cache_ttl: "Channel list cache (seconds, 0–3600; 0 disables it)"
+        channels_max_pages: "Channel list pages read at most (1–50)"
 flash:
     test_rate_limited: "Too many connection tests. Try again later."
     test_failed: "Slack refused the connection test: %error%."

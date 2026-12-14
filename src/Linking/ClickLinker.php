@@ -23,6 +23,7 @@ use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Interaction\SlackInteraction;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -84,6 +85,9 @@ final readonly class ClickLinker implements ClickLinkerInterface
      * @param LoggerInterface $logger PSR-3 logger (ids and codes only)
      * @param int $ttl lifetime of the link in seconds (`linking.from_click.ttl`), named in the offer text
      * @param float $lockTtl lifetime of the confirmation locks: longer than one Slack call (`api.max_duration` + 10 s)
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set,
+     *                                                       `default_locale` and the lock lifetime (`api.max_duration`
+     *                                                       + 10 s) come from it on every use
      */
     public function __construct(
         private SlackIdentityLinksInterface $identities,
@@ -104,6 +108,7 @@ final readonly class ClickLinker implements ClickLinkerInterface
         private LoggerInterface $logger = new NullLogger(),
         private int $ttl = ClickLinkSigner::MAX_TTL,
         private float $lockTtl = self::DEFAULT_LOCK_TTL,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -166,7 +171,7 @@ final readonly class ClickLinker implements ClickLinkerInterface
         $held = [];
         try {
             foreach ($keys as $key) {
-                $lock = $this->locks->createLock($key, $this->lockTtl, false); // Released below, never by a destructor.
+                $lock = $this->locks->createLock($key, $this->settings?->current()->lockTtl() ?? $this->lockTtl, false); // Released below, never by a destructor.
                 if (!$lock->acquire(false)) {
                     return LinkResult::Busy; // Another confirmation for this member or account is running.
                 }
@@ -401,6 +406,14 @@ final readonly class ClickLinker implements ClickLinkerInterface
      */
     private function trans(string $key, array $params): string
     {
-        return $this->translator?->trans($key, $params, NowoSlackKitBundle::TRANSLATION_DOMAIN, $this->defaultLocale) ?? $key;
+        return $this->translator?->trans($key, $params, NowoSlackKitBundle::TRANSLATION_DOMAIN, $this->defaultLocale()) ?? $key;
+    }
+
+    /**
+     * Locale of a Slack-side text built now: the runtime settings when wired, else the configured one.
+     */
+    private function defaultLocale(): string
+    {
+        return $this->settings?->current()->defaultLocale ?? $this->defaultLocale;
     }
 }

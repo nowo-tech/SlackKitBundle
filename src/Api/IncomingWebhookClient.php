@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Api;
 
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -23,10 +24,13 @@ final readonly class IncomingWebhookClient implements IncomingWebhookClientInter
     /**
      * @param HttpClientInterface $http Symfony HttpClient
      * @param ApiPolicy $policy timeouts and caps
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
+     *                                                       limits of each call come from it instead of `$policy`
      */
     public function __construct(
         private HttpClientInterface $http,
         private ApiPolicy $policy,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -38,12 +42,13 @@ final readonly class IncomingWebhookClient implements IncomingWebhookClientInter
         if ($webhookUrl->kind !== SlackSecret::WEBHOOK_URL) {
             throw new SlackApiException('invalid_webhook_url');
         }
-        $cap = $this->policy->maxResponseBytes;
+        $policy = $this->policy();
+        $cap    = $policy->maxResponseBytes;
         try {
             $response = $this->http->request('POST', $webhookUrl->reveal(), [
                 'json'          => $message->toArguments(),
-                'timeout'       => $this->policy->timeout,
-                'max_duration'  => $this->policy->maxDuration,
+                'timeout'       => $policy->timeout,
+                'max_duration'  => $policy->maxDuration,
                 'max_redirects' => 0,
                 // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
                 'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
@@ -56,7 +61,7 @@ final readonly class IncomingWebhookClient implements IncomingWebhookClientInter
             if ($status === 429) {
                 $retryAfter = $response->getHeaders(false)['retry-after'][0] ?? '';
 
-                throw new SlackRateLimitedException(min($this->policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : SlackApiClient::DEFAULT_RETRY_AFTER));
+                throw new SlackRateLimitedException(min($policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : SlackApiClient::DEFAULT_RETRY_AFTER));
             }
             $body = trim($response->getContent(false));
         } catch (ExceptionInterface $e) {
@@ -67,5 +72,13 @@ final readonly class IncomingWebhookClient implements IncomingWebhookClientInter
         }
 
         throw new SlackApiException(preg_match('/^[a-z0-9_]{1,64}$/', $body) === 1 ? $body : 'http_' . $status);
+    }
+
+    /**
+     * Transport limits of a call made now: the runtime settings when wired, else the configured policy.
+     */
+    private function policy(): ApiPolicy
+    {
+        return $this->settings?->current()->apiPolicy() ?? $this->policy;
     }
 }

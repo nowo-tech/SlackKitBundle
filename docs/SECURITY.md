@@ -15,6 +15,7 @@ Report vulnerabilities as described in [.github/SECURITY.md](../.github/SECURITY
 - [Several workspaces (1.3, spec 237)](#several-workspaces-13-spec-237)
 - [Identities per workspace (1.4, spec 237 T000b)](#identities-per-workspace-14-spec-237-t000b)
 - [Channel listing (1.9, spec 275)](#channel-listing-19-spec-275)
+- [Runtime settings and env-only controls (1.10)](#runtime-settings-and-env-only-controls-110)
 - [Residual risks](#residual-risks)
 - [Host responsibilities](#host-responsibilities)
 - [Testing with fakes only](#testing-with-fakes-only)
@@ -228,6 +229,34 @@ scopes to the Slack app and re-authorise it (reinstall) to get a token with them
 
 The list tells which channels exist; a host still decides who may see it (render it only to users allowed to manage
 the tenant's alerts) and re-checks a picked channel against the list on save.
+
+## Runtime settings and env-only controls (1.10)
+
+REQ-RUNTIME-004: `SlackKitConfigProviderInterface` may serve eight settings from the database (`default_locale`,
+`api.timeout`, `api.max_duration`, `api.max_response_bytes`, `rate_limit.max_retry_after`, `rate_limit.max_attempts`,
+`channels.cache_ttl`, `channels.max_pages`). None of them is a secret, a security control or an outbound endpoint: the
+Slack hosts stay fixed (`https://slack.com/api/`, `hooks.slack.com` for webhooks and response URLs, no redirects), so
+an admin who edits settings cannot send a token or user data elsewhere. `SlackKitConfig` clamps every value to the
+configuration ranges and drops a malformed locale; the Instance Settings provider reads only these keys, logs no
+stored value, and falls back to the configuration when the store fails.
+
+Env-only (read when the container is built, never from the database), and why:
+
+- **Signature and replay checks of unauthenticated requests**: `ingress.max_skew_seconds`, `max_secret_candidates`,
+  `max_body_bytes` (read before the signature is verified), `resolver_actors`, `installations.own_app_actors`,
+  `apps.<name>.app_id`.
+- **Lifetimes of signed values and tokens**: `interactions.value_ttl`, `linking.claim_ttl`, `confirmation_ttl`,
+  `from_click.ttl`, `installations.oauth.state_ttl`; a longer window from the database would widen replay.
+- **The unsigned legacy window**: `interactions.legacy_value_key`, `legacy_action_map`, `legacy_until`.
+- **Brute-force limiters**: `linking.*_per_account` / `per_target`, `from_click.rate_limit`, `test_connection.rate_limit`
+  (built into rate limiter services when the container is built).
+- **Privacy and transport switches**: `linking.email_lookup`, `linking.from_click.allow_http`, OAuth scopes.
+- **System signing keys**: `kernel.secret` and `interactions.previous_secrets`.
+- **Wiring**: stores, resolvers, routes, prefixes, cache pools, lock factory, `runtime_settings.source`.
+
+Slack credentials: the signing secret and bot token keep their existing encrypted path (the installation store,
+`slack` Instance Settings section). `apps.<name>.client_secret` stays an `%env()%` value in 1.10 (owner question:
+serve it from encrypted storage in a later minor).
 
 ## Residual risks
 

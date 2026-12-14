@@ -16,6 +16,18 @@ settings:
         notice_off: "Slack ist nicht konfiguriert: Speichern Sie ein Bot-Token und ein Signaturgeheimnis."
         notice_no_team: "Die Workspace-ID fehlt: Klicks werden abgelehnt, bis sie gesetzt ist („Verbindung testen“ füllt sie aus)."
         notice_host_store: "Diese Zugangsdaten sind die Standardinstallation. Das Deinstallieren der App oder das Widerrufen ihres Tokens in Slack löscht sie nicht: Entfernen Sie hier das gespeicherte Bot-Token, um die Verbindung zu trennen."
+    slack_kit:
+        label: "Slack-Kit-Laufzeiteinstellungen"
+        intro: "Grenzen der Slack-Aufrufe und der Kanalauswahl. Ein leeres Feld verwendet die Bundle-Konfiguration."
+        default_locale: "Standardsprache"
+        default_locale_help: "Sprache der Slack-Texte, wenn das Konto keine hat (en, es, pt_BR…)."
+        api_timeout: "Leerlauf-Timeout eines Slack-Aufrufs (Sekunden, 1–30)"
+        api_max_duration: "Maximale Dauer eines Slack-Aufrufs (Sekunden, 1–30)"
+        api_max_response_bytes: "Größte Slack-Antwort (Bytes, 65536–8388608)"
+        rate_limit_max_retry_after: "Längstes beachtetes Retry-After (Sekunden, 1–3600)"
+        rate_limit_max_attempts: "Zustellungen einer von Slack gedrosselten Messenger-Nachricht (1–20)"
+        channels_cache_ttl: "Cache der Kanalliste (Sekunden, 0–3600; 0 schaltet ihn ab)"
+        channels_max_pages: "Höchstens gelesene Kanalseiten (1–50)"
 flash:
     test_rate_limited: "Zu viele Verbindungstests. Versuchen Sie es später erneut."
     test_failed: "Slack hat den Verbindungstest abgelehnt: %error%."

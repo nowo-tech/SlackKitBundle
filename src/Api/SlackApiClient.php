@@ -11,6 +11,7 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Event\SlackInstallationUnhealthyEvent;
 use Nowo\SlackKitBundle\Id\SlackChannelId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -47,6 +48,9 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     /** Longest `next_cursor` accepted from or sent to Slack. */
     public const MAX_CURSOR_LENGTH = 512;
 
+    /** Default `User-Agent` header of the Slack calls. */
+    public const USER_AGENT = 'nowo-slack-kit/1.0';
+
     /** Default wait when Slack rate limits without `Retry-After`. */
     public const DEFAULT_RETRY_AFTER = 30;
 
@@ -59,6 +63,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
      * @param EventDispatcherInterface|null $events dispatcher of {@see SlackInstallationUnhealthyEvent}
      * @param LoggerInterface $logger PSR-3 logger (codes only)
      * @param string $userAgent `User-Agent` header
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
+     *                                                       limits of each call come from it instead of `$policy`
      */
     public function __construct(
         private HttpClientInterface $http,
@@ -68,7 +74,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         private ClockInterface $clock,
         private ?EventDispatcherInterface $events = null,
         private LoggerInterface $logger = new NullLogger(),
-        private string $userAgent = 'nowo-slack-kit/1.0',
+        private string $userAgent = self::USER_AGENT,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -230,11 +237,12 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
             throw new SlackRateLimitedException($wait);
         }
 
-        $cap     = $this->policy->maxResponseBytes;
+        $policy  = $this->policy();
+        $cap     = $policy->maxResponseBytes;
         $options = [
             'headers'       => ['Authorization' => 'Bearer ' . $installation->botToken->reveal(), 'User-Agent' => $this->userAgent],
-            'timeout'       => $this->policy->timeout,
-            'max_duration'  => $this->policy->maxDuration,
+            'timeout'       => $policy->timeout,
+            'max_duration'  => $policy->maxDuration,
             'max_redirects' => 0,
             // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
             'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
@@ -250,7 +258,7 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
             $status   = $response->getStatusCode();
             if ($status === 429) {
                 $retryAfter = $response->getHeaders(false)['retry-after'][0] ?? '';
-                $seconds    = min($this->policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : self::DEFAULT_RETRY_AFTER);
+                $seconds    = min($policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : self::DEFAULT_RETRY_AFTER);
                 $this->memory->rememberRateLimit($memoryKey, $method, $now, $seconds);
                 $this->logger->warning('Slack rate limited a call.', ['installation' => $key->key(), 'method' => $method, 'retry_after' => $seconds]);
 
@@ -277,7 +285,7 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         $error = is_string($data['error'] ?? null) ? $data['error'] : 'unknown_error';
         $this->logger->info('Slack refused a call.', ['installation' => $key->key(), 'method' => $method, 'error' => (new SlackApiException($error))->errorCode]);
         if ($error === 'ratelimited') {
-            $seconds = min($this->policy->maxRetryAfter, self::DEFAULT_RETRY_AFTER);
+            $seconds = min($policy->maxRetryAfter, self::DEFAULT_RETRY_AFTER);
             $this->memory->rememberRateLimit($memoryKey, $method, $now, $seconds);
 
             throw new SlackRateLimitedException($seconds);
@@ -342,5 +350,13 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     private function string(array $data, string $key): string
     {
         return is_string($data[$key] ?? null) ? $data[$key] : '';
+    }
+
+    /**
+     * Transport limits of a call made now: the runtime settings when wired, else the configured policy.
+     */
+    private function policy(): ApiPolicy
+    {
+        return $this->settings?->current()->apiPolicy() ?? $this->policy;
     }
 }

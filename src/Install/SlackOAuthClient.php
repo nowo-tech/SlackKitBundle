@@ -13,6 +13,7 @@ use Nowo\SlackKitBundle\Id\SlackEnterpriseId;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -35,10 +36,13 @@ final readonly class SlackOAuthClient implements SlackOAuthClientInterface
     /**
      * @param HttpClientInterface $http Symfony HttpClient (no logger, not traced)
      * @param ApiPolicy $policy timeouts and caps
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
+     *                                                       limits of each call come from it instead of `$policy`
      */
     public function __construct(
         private HttpClientInterface $http,
         private ApiPolicy $policy,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -47,13 +51,14 @@ final readonly class SlackOAuthClient implements SlackOAuthClientInterface
      */
     public function exchange(SlackOAuthExchange $exchange): SlackOAuthGrant
     {
-        $cap = $this->policy->maxResponseBytes;
+        $policy = $this->policy();
+        $cap    = $policy->maxResponseBytes;
         try {
             $response = $this->http->request('POST', SlackApiClient::BASE_URL . 'oauth.v2.access', [
                 'auth_basic'    => [$exchange->clientId, $exchange->clientSecret->reveal()],
                 'body'          => ['code' => $exchange->code, 'redirect_uri' => $exchange->redirectUri],
-                'timeout'       => $this->policy->timeout,
-                'max_duration'  => $this->policy->maxDuration,
+                'timeout'       => $policy->timeout,
+                'max_duration'  => $policy->maxDuration,
                 'max_redirects' => 0,
                 // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
                 'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
@@ -111,5 +116,13 @@ final readonly class SlackOAuthClient implements SlackOAuthClientInterface
             SlackUserId::tryFrom($authed['id'] ?? null),
             isset($data['refresh_token']) || is_int($data['expires_in'] ?? null),
         );
+    }
+
+    /**
+     * Transport limits of a call made now: the runtime settings when wired, else the configured policy.
+     */
+    private function policy(): ApiPolicy
+    {
+        return $this->settings?->current()->apiPolicy() ?? $this->policy;
     }
 }

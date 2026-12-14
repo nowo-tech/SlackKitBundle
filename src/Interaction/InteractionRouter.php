@@ -14,6 +14,7 @@ use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Linking\ClickLinkerInterface;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -49,6 +50,8 @@ final readonly class InteractionRouter
      * @param string $defaultLocale locale of built-in answers when the clicker has no account
      * @param LoggerInterface $logger PSR-3 logger
      * @param ClickLinkerInterface|null $links link-from-click (1.4): an unlinked clicker gets a link to link their account
+     * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, `default_locale`
+     *                                                       comes from it on every use instead of `$defaultLocale`
      */
     public function __construct(
         private ContainerInterface $handlers,
@@ -62,6 +65,7 @@ final readonly class InteractionRouter
         private string $defaultLocale = 'en',
         private LoggerInterface $logger = new NullLogger(),
         private ?ClickLinkerInterface $links = null,
+        private ?SlackKitConfigProviderInterface $settings = null,
     ) {
     }
 
@@ -183,7 +187,7 @@ final readonly class InteractionRouter
      */
     public function message(string $key, ?string $locale = null): SlackMessage
     {
-        $text = $this->translator?->trans($key, [], NowoSlackKitBundle::TRANSLATION_DOMAIN, $locale ?? $this->defaultLocale) ?? $key;
+        $text = $this->translator?->trans($key, [], NowoSlackKitBundle::TRANSLATION_DOMAIN, $locale ?? $this->defaultLocale()) ?? $key;
 
         return SlackMessage::plain($text);
     }
@@ -204,5 +208,13 @@ final readonly class InteractionRouter
         $value = is_array($inner) ? ($inner[$second] ?? null) : null;
 
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    /**
+     * Locale of a Slack-side text built now: the runtime settings when wired, else the configured one.
+     */
+    private function defaultLocale(): string
+    {
+        return $this->settings?->current()->defaultLocale ?? $this->defaultLocale;
     }
 }

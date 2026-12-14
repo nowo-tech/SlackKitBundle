@@ -1646,6 +1646,9 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  * }
  * @psalm-type NowoSlackKitConfig = array{
  *     default_locale?: scalar|Param|null, // Locale of Slack-side texts when the account has none. // Default: "en"
+ *     runtime_settings?: array{ // 1.10 (REQ-RUNTIME-004): where the runtime settings (default_locale, api.*, rate_limit.*, channels.cache_ttl / max_pages) come from. Env-only: compile-time wiring.
+ *         source?: "config"|"instance_settings"|Param, // config = bundle configuration and env, the 1.9 behaviour; instance_settings = the "slack_kit" section of nowo-tech/instance-settings-bundle over the bundle configuration. A host can also alias SlackKitConfigProviderInterface to its own provider. // Default: "config"
+ *     },
  *     api?: array{
  *         timeout?: float|Param, // Idle timeout of Slack calls (REQ-RUNTIME-001). // Default: 5.0
  *         max_duration?: float|Param, // Total duration cap of a Slack call. // Default: 10.0
@@ -1660,7 +1663,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     }>,
  *     credentials?: array{
  *         store?: scalar|Param|null, // instance_settings | memory (tests and demos only, never in production: refused outside kernel.debug and the test env) | <service id implementing SlackInstallationStoreInterface>. // Default: "instance_settings"
- *         settings_section?: scalar|Param|null, // Default: "slack"
+ *         settings_section?: scalar|Param|null, // Section name of the instance_settings store (default slack). With a host store service: true keeps the InstanceSettings Slack section (named slack) and Test connection as its default installation (1.8; requires nowo-tech/instance-settings-bundle); false or a name: no section (unchanged). // Default: "slack"
  *     },
  *     installations?: array{ // Several workspaces (spec 237): owner-scope bindings and "Add to Slack".
  *         binding_store?: scalar|Param|null, // Service id implementing SlackInstallationBindingStoreInterface, or memory (tests and demos only). // Default: null
@@ -1746,6 +1749,11 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *     rate_limit?: array{
  *         max_retry_after?: int|Param, // Default: 300
  *         max_attempts?: int|Param, // Deliveries of a rate-limited Messenger message before the retry middleware gives up. // Default: 3
+ *     },
+ *     channels?: array{ // Channel picker of bound workspaces (1.9, SlackChannelDirectoryInterface; needs installations.binding_store).
+ *         cache_ttl?: int|Param, // Seconds a workspace channel list stays cached per owner scope; 0 disables the cache. // Default: 120
+ *         max_pages?: int|Param, // conversations.list pages (200 channels each) read at most per list. // Default: 10
+ *         cache_pool?: scalar|Param|null, // Cache pool service id of the channel lists (shared between workers). // Default: "cache.app"
  *     },
  *     notifier?: array{
  *         enabled?: bool|Param, // Default: false
