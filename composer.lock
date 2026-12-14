@@ -262,16 +262,16 @@
         },
         {
             "name": "nowo-tech/ui-kit-bundle",
-            "version": "v2.82.0",
+            "version": "v2.83.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/UiKitBundle.git",
-                "reference": "f2541bd97cd07663a389de047915d993eb5d50c4"
+                "reference": "bcf299711c064446ef3b25b1de98280cf7e7063d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/UiKitBundle/zipball/f2541bd97cd07663a389de047915d993eb5d50c4",
-                "reference": "f2541bd97cd07663a389de047915d993eb5d50c4",
+                "url": "https://api.github.com/repos/nowo-tech/UiKitBundle/zipball/bcf299711c064446ef3b25b1de98280cf7e7063d",
+                "reference": "bcf299711c064446ef3b25b1de98280cf7e7063d",
                 "shasum": ""
             },
             "require": {
@@ -292,7 +292,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.0",
-                "igor-php/igor-php": "^0.9.7 || ^0.10.0 || ^0.11.0",
+                "igor-php/igor-php": "^0.9.7 || ^0.10.0 || ^0.11.0 || ^0.12.0",
                 "nowo-tech/brand-contracts": "^1.0",
                 "nowo-tech/phpstan-frankenphp": "^1.0",
                 "phpstan/extension-installer": "^1.0",
@@ -361,8 +361,8 @@
                 "issues": "https://github.com/nowo-tech/UiKitBundle/issues",
                 "source": "https://github.com/nowo-tech/UiKitBundle"
             },
-            "time": "2026-12-03T03:20:08+00:00",
-            "published-time": "2026-12-03T03:23:56+00:00"
+            "time": "2026-12-13T16:37:00+00:00",
+            "published-time": "2026-12-13T16:40:46+00:00"
         },
         {
             "name": "psr/cache",
@@ -6574,16 +6574,16 @@
         },
         {
             "name": "nowo-tech/doctrine-encrypt-bundle",
-            "version": "v2.16.0",
+            "version": "v2.16.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/DoctrineEncryptBundle.git",
-                "reference": "bbfb9f8852c57e98b1eba010bee739f8a9481589"
+                "reference": "8159328b6bfc058d85fcb52dc4126f46649d34a0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/DoctrineEncryptBundle/zipball/bbfb9f8852c57e98b1eba010bee739f8a9481589",
-                "reference": "bbfb9f8852c57e98b1eba010bee739f8a9481589",
+                "url": "https://api.github.com/repos/nowo-tech/DoctrineEncryptBundle/zipball/8159328b6bfc058d85fcb52dc4126f46649d34a0",
+                "reference": "8159328b6bfc058d85fcb52dc4126f46649d34a0",
                 "shasum": ""
             },
             "require": {
@@ -6593,7 +6593,7 @@
                 "nowo-tech/transaction-doctrine": "^1.8.1",
                 "paragonie/halite": "^5.1",
                 "paragonie/sodium_compat": "^1.20 || ^2.0",
-                "php": ">=8.2 <8.6",
+                "php": ">=8.2 <8.7",
                 "psr/log": "^1.1 || ^2.0 || ^3.0",
                 "symfony/config": "^7.4 || ^8.0",
                 "symfony/console": "^7.4 || ^8.0",
@@ -6608,7 +6608,7 @@
             "require-dev": {
                 "defuse/php-encryption": "^2.1",
                 "friendsofphp/php-cs-fixer": "^3.0",
-                "igor-php/igor-php": "^0.10.0 || ^0.11.0",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
                 "nowo-tech/phpstan-frankenphp": "^1.0",
                 "phpstan/extension-installer": "^1.4",
                 "phpstan/phpstan": "^2.0",
@@ -6673,8 +6673,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-24T16:09:49+00:00",
-            "published-time": "2026-11-24T16:12:04+00:00"
+            "time": "2026-12-13T16:56:00+00:00",
+            "published-time": "2026-12-13T16:59:16+00:00"
         },
         {
             "name": "nowo-tech/instance-settings-bundle",
@@ -6827,27 +6827,27 @@
         },
         {
             "name": "nowo-tech/phpstan-frankenphp",
-            "version": "v1.4.0",
+            "version": "v1.4.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/nowo-tech/PhpStanFrankenPhp.git",
-                "reference": "18f1248fee12f6ed427536ac6885f0d6aaf2091a"
+                "reference": "5f7db26c89a08499271d2c32b3281c190c84b9ef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/nowo-tech/PhpStanFrankenPhp/zipball/18f1248fee12f6ed427536ac6885f0d6aaf2091a",
-                "reference": "18f1248fee12f6ed427536ac6885f0d6aaf2091a",
+                "url": "https://api.github.com/repos/nowo-tech/PhpStanFrankenPhp/zipball/5f7db26c89a08499271d2c32b3281c190c84b9ef",
+                "reference": "5f7db26c89a08499271d2c32b3281c190c84b9ef",
                 "shasum": ""
             },
             "require": {
-                "php": ">=8.2 <8.6",
+                "php": ">=8.2 <8.7",
                 "phpstan/phpstan": "^2.1.26"
             },
             "require-dev": {
                 "doctrine/dbal": "^4.2",
                 "doctrine/orm": "^3.3",
                 "friendsofphp/php-cs-fixer": "^3.0",
-                "igor-php/igor-php": "^0.10.0",
+                "igor-php/igor-php": "^0.10.0 || ^0.11.0 || ^0.12.0",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpstan/phpstan-strict-rules": "^2.0",
                 "phpunit/phpunit": "^10.0 || ^11.0",
@@ -6913,8 +6913,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-15T02:26:27+00:00",
-            "published-time": "2026-11-15T02:27:38+00:00"
+            "time": "2026-12-13T16:57:41+00:00",
+            "published-time": "2026-12-13T16:59:54+00:00"
         },
         {
             "name": "nowo-tech/transaction-contract",
@@ -8755,16 +8755,16 @@
         },
         {
             "name": "rector/rector",
-            "version": "2.9.4",
+            "version": "2.9.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/rectorphp/rector.git",
-                "reference": "7c28bf98472657d5ab645fcaeea680917727fd28"
+                "reference": "ae2faa542579ec7945a22272b4c6d17104bcb3da"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/rectorphp/rector/zipball/7c28bf98472657d5ab645fcaeea680917727fd28",
-                "reference": "7c28bf98472657d5ab645fcaeea680917727fd28",
+                "url": "https://api.github.com/repos/rectorphp/rector/zipball/ae2faa542579ec7945a22272b4c6d17104bcb3da",
+                "reference": "ae2faa542579ec7945a22272b4c6d17104bcb3da",
                 "shasum": ""
             },
             "require": {
@@ -8772,6 +8772,7 @@
                 "phpstan/phpstan": "^2.4"
             },
             "conflict": {
+                "driftingly/rector-laravel": "*",
                 "rector/rector-doctrine": "*",
                 "rector/rector-downgrade-php": "*",
                 "rector/rector-pest": "*",
@@ -8801,7 +8802,7 @@
             ],
             "support": {
                 "issues": "https://github.com/rectorphp/rector/issues",
-                "source": "https://github.com/rectorphp/rector/tree/2.9.4"
+                "source": "https://github.com/rectorphp/rector/tree/2.9.5"
             },
             "funding": [
                 {
@@ -8809,8 +8810,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-07T22:25:11+00:00",
-            "published-time": "2026-12-07T22:25:17+00:00"
+            "time": "2026-12-13T21:12:58+00:00",
+            "published-time": "2026-12-13T21:13:04+00:00"
         },
         {
             "name": "sebastian/cli-parser",

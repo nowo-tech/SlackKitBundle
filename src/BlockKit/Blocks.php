@@ -52,6 +52,21 @@ final class Blocks
     /** Fallback text kept (Slack truncates longer texts). */
     public const MAX_FALLBACK_TEXT = 4000;
 
+    /** Options per `static_select` (1.9). */
+    public const MAX_OPTIONS = 100;
+
+    /** Option text length (1.9). */
+    public const MAX_OPTION_TEXT = 75;
+
+    /** Option description length (1.9). */
+    public const MAX_OPTION_DESCRIPTION = 75;
+
+    /** Option value length (1.9): Slack's cap, so an `nsk1` option value carries little data. */
+    public const MAX_OPTION_VALUE = 150;
+
+    /** Select placeholder length (1.9). */
+    public const MAX_PLACEHOLDER_TEXT = 150;
+
     /** `action_id` format. */
     public const ACTION_ID_PATTERN = '/^[a-z0-9_.]{1,64}$/';
 
@@ -114,7 +129,8 @@ final class Blocks
     /**
      * An `actions` block.
      *
-     * @param list<array<string, mixed>> $elements buttons from {@see self::button()} / {@see self::linkButton()}
+     * @param list<array<string, mixed>> $elements buttons from {@see self::button()} / {@see self::linkButton()},
+     *                                             selects from {@see self::staticSelect()}
      *
      * @return array<string, mixed>
      */
@@ -174,6 +190,66 @@ final class Blocks
         }
 
         return ['type' => 'button', 'text' => self::plain($text, self::MAX_BUTTON_TEXT), 'action_id' => $actionId, 'url' => Mrkdwn::url($url, $allowHttp)];
+    }
+
+    /**
+     * An option of {@see self::staticSelect()} (1.9). The value must be an `nsk1` value signed with
+     * {@see ButtonValueCodec::sign()} for the select's `action_id` (unsigned option values are always refused on a
+     * click) and fit Slack's 150 characters: sign short data (an id or two) and the workspace.
+     *
+     * @return array{text: array{type: string, text: string, emoji: bool}, value: string, description?: array{type: string, text: string, emoji: bool}}
+     */
+    public static function option(string $text, string $value, ?string $description = null): array
+    {
+        if (strlen($value) > self::MAX_OPTION_VALUE || preg_match(ButtonValueCodec::VALUE_PATTERN, $value) !== 1) {
+            throw new BlockKitLimitException('An option value is a signed nsk1 value of at most 150 characters.');
+        }
+        $option = ['text' => self::plain($text, self::MAX_OPTION_TEXT), 'value' => $value];
+        if ($description !== null) {
+            $option['description'] = self::plain($description, self::MAX_OPTION_DESCRIPTION);
+        }
+
+        return $option;
+    }
+
+    /**
+     * A `static_select` menu (1.9) for an {@see self::actions()} or a section accessory. Its options come from
+     * {@see self::option()}, signed for `$actionId`; Slack sends the picked one as `selected_option` and the bundle
+     * routes it to the handler of `$actionId` like a button, with the option's signed data.
+     *
+     * @param list<array{text: array{type: string, text: string, emoji: bool}, value: string, description?: array{type: string, text: string, emoji: bool}}> $options 1 to 100 options with distinct values
+     * @param string|null $placeholder text shown before a choice
+     * @param array{text: array{type: string, text: string, emoji: bool}, value: string, description?: array{type: string, text: string, emoji: bool}}|null $initialOption one of `$options`, shown as selected
+     *
+     * @return array<string, mixed>
+     */
+    public static function staticSelect(string $actionId, array $options, ?string $placeholder = null, ?array $initialOption = null): array
+    {
+        if (preg_match(self::ACTION_ID_PATTERN, $actionId) !== 1) {
+            throw new BlockKitLimitException('An action id has 1-64 lowercase letters, digits, dots or underscores.');
+        }
+        if ($options === [] || count($options) > self::MAX_OPTIONS) {
+            throw new BlockKitLimitException('A static select holds 1 to 100 options.');
+        }
+        $values = [];
+        foreach ($options as $option) {
+            if (isset($values[$option['value']])) {
+                throw new BlockKitLimitException('The options of a static select have distinct values.');
+            }
+            $values[$option['value']] = true;
+        }
+        $select = ['type' => 'static_select', 'action_id' => $actionId, 'options' => array_values($options)];
+        if ($placeholder !== null) {
+            $select['placeholder'] = self::plain($placeholder, self::MAX_PLACEHOLDER_TEXT);
+        }
+        if ($initialOption !== null) {
+            if (!in_array($initialOption, $options, true)) {
+                throw new BlockKitLimitException('The initial option of a static select is one of its options.');
+            }
+            $select['initial_option'] = $initialOption;
+        }
+
+        return $select;
     }
 
     /**

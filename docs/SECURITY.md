@@ -14,6 +14,7 @@ Report vulnerabilities as described in [.github/SECURITY.md](../.github/SECURITY
 - [Installation store contract](#installation-store-contract)
 - [Several workspaces (1.3, spec 237)](#several-workspaces-13-spec-237)
 - [Identities per workspace (1.4, spec 237 T000b)](#identities-per-workspace-14-spec-237-t000b)
+- [Channel listing (1.9, spec 275)](#channel-listing-19-spec-275)
 - [Residual risks](#residual-risks)
 - [Host responsibilities](#host-responsibilities)
 - [Testing with fakes only](#testing-with-fakes-only)
@@ -92,6 +93,15 @@ body, header or signature.
 - Check order: pattern → MAC → payload schema (unknown keys refused) → `exp` → `t`. Every failure gives the same 403
   and ephemeral, logged with a reason code only.
 - Values are visible to everyone in the channel: they are integrity-protected, not confidential.
+- `static_select` options (1.9) use the same format and checks: the router reads `selected_option.value`, verifies it
+  against the select's `action_id` and the click's workspace, and dispatches it to the same handler as a button. An
+  unsigned option value is always refused (never resolved by the legacy policy), and `Blocks::option()` refuses to
+  build one. The 150-character cap of option values limits the signed data, not the MAC (still 128 bits).
+- **Replay across messages (accepted by design):** an option (or button) value is not bound to one message. Within
+  its TTL it can be replayed on another message carrying the same `action_id` in the same workspace, by a member who
+  can click there. Handlers must therefore take the target (the issue) from the clicked message and look it up by
+  (workspace, channel, ts) within the tenant bound to the installation, never by `ts` alone, and check the actor's
+  permission on that target.
 
 ## Account linking
 
@@ -196,6 +206,28 @@ secret at rest; compare workspace ids and scope ids exactly).
 | Actor from another workspace | The actor is the verified link of the click's workspace; a click whose workspace is not the installation's gets none; disabled accounts act as not linked |
 | Personal data in logs | No e-mail, token or secret in the bundle's log lines (ids and codes only); `SlackUserProfile::$email` is never logged |
 | Worker state | Stateless services; single use in the lock store; tested with alternating accounts in one kernel without the resetter |
+
+## Channel listing (1.9, spec 275)
+
+`SlackChannelDirectoryInterface::postableChannels()` calls `conversations.list` with the bot token of the
+installation. **Required bot scopes: `channels:read` (public channels) and `groups:read` (private channels the bot is
+in).** Both are in the default `installations.oauth.scopes` since 1.3, so installs made through "Add to Slack" with the
+defaults already have them. A token pasted by hand (settings section) or an install with a custom `scopes` list may
+lack them: Slack answers `missing_scope` (`SlackScopeException`, `neededScope`) and the workspace admin must add the
+scopes to the Slack app and re-authorise it (reinstall) to get a token with them.
+
+| Threat | Control |
+| --- | --- |
+| Tenant A lists (or later posts to) channels of a workspace bound only to tenant B | The scope must hold a binding to the workspace (`bindingsFor()`, scope and workspace compared exactly, look-alike scopes refused); otherwise `not_bound` before any Slack call. Only the bound installation's token is used; the client still refuses a store answer for another workspace |
+| One tenant reads another's cached list | Cache key = hash of (scope, workspace); entries are plain arrays validated on read (malformed or future entries are ignored) |
+| Token in logs, exceptions or the cache | The token is only sent in the `Authorization` header; log lines carry the installation key, method, error code and counts; the cache holds ids, names and flags only |
+| Request or tenant state in a worker | The directory is a readonly service without memo; the list lives in the shared pool, keyed per tenant |
+| Retry storm on a picker | A 429 is remembered per (installation, method) until `Retry-After`; a list interrupted by an error is never cached. **Host:** rate-limit `refresh: true` per scope — each refresh costs up to `channels.max_pages` calls of the workspace's Tier-2 budget, shared by every scope bound to it |
+| Very large workspace | A list cut at `channels.max_pages` is returned and cached as it is, with a warning log; raise the cap if it appears |
+| A tenant lists another workspace through the low-level reader | `SlackChannelListerInterface` (always registered) does **no** scope or binding check and lists whatever workspace its key names. Multi-tenant hosts MUST use `SlackChannelDirectoryInterface` and never pass a tenant-chosen key to the lister |
+
+The list tells which channels exist; a host still decides who may see it (render it only to users allowed to manage
+the tenant's alerts) and re-checks a picked channel against the list on save.
 
 ## Residual risks
 
