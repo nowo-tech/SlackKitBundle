@@ -18,6 +18,7 @@ use Nowo\SlackKitBundle\Interaction\InteractionRouter;
 use Nowo\SlackKitBundle\Interaction\LegacyValuePolicy;
 use Nowo\SlackKitBundle\Interaction\ReplyDispatcher;
 use Nowo\SlackKitBundle\Interaction\SlackActorFilterInterface;
+use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
 use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -59,6 +60,7 @@ final class Ingress
         bool $ownAppActors = false,
         ?SlackActorFilterInterface $actorFilter = null,
         ?LockFactory $locks = null,
+        ?LinkUnfurler $unfurler = null,
     ) {
         $this->clock            = new MockClock('@' . Fake::NOW);
         $this->store            = Fake::store($withTeam);
@@ -88,7 +90,7 @@ final class Ingress
             new SlackAppRegistry('default', $apps, $this->store),
             $this->store,
             $this->router,
-            new EventsHandler($this->store, $this->events, $this->clock),
+            new EventsHandler($this->store, $this->events, $this->clock, null, $unfurler),
             $this->events,
             $resolver,
             $bus,

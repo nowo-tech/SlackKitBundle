@@ -1691,6 +1691,7 @@ use Symfony\Component\Config\Loader\ParamConfigurator as Param;
  *         max_secret_candidates?: int|Param, // Default: 2
  *         signing_secret_resolver?: scalar|Param|null, // Service id implementing SigningSecretResolverInterface. // Default: null
  *         resolver_actors?: bool|Param, // Resolve actors for clicks verified with a host secret bound to the click workspace (ResolvedSigningSecret). Trusts every holder of every such secret. // Default: false
+ *         link_unfurl_resolver?: scalar|Param|null, // Service id implementing SlackLinkUnfurlResolverInterface: unfurls link_shared events (1.11, requires events_enabled). Off when null. // Default: null
  *         async?: bool|Param, // Dispatch Events API callbacks to Messenger (requires symfony/messenger). // Default: false
  *         transport?: scalar|Param|null, // Default: "async"
  *     },

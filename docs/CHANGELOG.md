@@ -6,22 +6,23 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
   - [Added](#added)
+- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
+  - [Added](#added-1)
   - [Changed](#changed)
 - [[1.9.0] - 2026-12-14](#190---2026-12-14)
-  - [Added](#added-1)
-- [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-2)
+- [[1.8.0] - 2026-12-02](#180---2026-12-02)
+  - [Added](#added-3)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed)
   - [Changed](#changed-1)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
-  - [Added](#added-3)
+  - [Added](#added-4)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
   - [Fixed](#fixed-1)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
-  - [Added](#added-4)
+  - [Added](#added-5)
   - [Changed](#changed-2)
   - [Fixed](#fixed-2)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
@@ -43,19 +44,44 @@ All notable changes to this project are documented here. The format follows
   - [Fixed](#fixed-3)
   - [Changed](#changed-6)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
-  - [Added](#added-5)
+  - [Added](#added-6)
   - [Documentation](#documentation-1)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
-  - [Added](#added-6)
+  - [Added](#added-7)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
   - [Documentation](#documentation-2)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
-  - [Added](#added-7)
+  - [Added](#added-8)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
   - [Interim decisions (aligned with symfony-beacon 1.122.1)](#interim-decisions-aligned-with-symfony-beacon-11221)
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added
+
+- Link unfurling (SK-UNFURL), opt-in: with `ingress.link_unfurl_resolver` set to a service implementing
+  `Nowo\SlackKitBundle\Unfurl\SlackLinkUnfurlResolverInterface::unfurl(string $teamId, string $slackUserId, list<string> $urls): array<string, SlackUnfurlCard>`,
+  verified `link_shared` events on the existing Events API route are unfurled with `chat.unfurl` using the bot token
+  of the event's workspace. Only the URLs the host returns a card for are unfurled; no card, no Slack call. Runs in
+  the Messenger worker with `ingress.async: true`, inline otherwise (`chat.unfurl` capped at 2 seconds). Resolver
+  failures, Slack refusals and `429` rate limits (remembered per workspace with `Retry-After`) are logged without URLs
+  or tokens and the unfurl is dropped.
+- `Unfurl\SlackUnfurlCard` (title, excerpt, optional `https:` link, footer and `https:` thumbnail): every field
+  cleaned and length-limited, text escaped for Slack mrkdwn (`&`, `<`, `>`) so a crafted title cannot produce
+  `<!channel>`, mentions or links.
+- `Unfurl\SlackUnfurlApiInterface` (`chat.unfurl`), implemented by `SlackApiClient` and aliased publicly;
+  `Unfurl\SlackUnfurlTarget` (posted message or `unfurl_id` + `source`).
+- Pre-tag audit ZLM folded in: any failure of the unfurl step (cache, installation store, resolver, Slack) is caught
+  and logged with its class and reason code only, so the event is never answered 500 and its listeners never run
+  twice; inline (`ingress.async: false`) the resolver has a 0.8-second budget (`LinkUnfurler::INLINE_RESOLVER_BUDGET`)
+  after which the unfurl is skipped; card fields also lose Unicode format characters (bidi overrides, zero-width
+  characters, BOM); URL, timestamp, `unfurl_id` and `source` checks no longer accept a trailing newline. Docs: the
+  3-second answer of inline mode (`ingress.async: true` recommended in production), resolving the
+  `(teamId, slackUserId)` pair (Slack Connect / Enterprise Grid), cards visible to external organisations in Slack
+  Connect channels.
+- Documentation: Slack app manifest additions (`links:read`, `links:write`, `link_shared`, `unfurl_domains`) in USAGE,
+  INSTALLATION and CONFIGURATION; SECURITY section "Link unfurling (1.11)".
 
 ## [1.10.0] - 2026-12-14
 

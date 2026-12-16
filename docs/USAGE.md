@@ -15,6 +15,7 @@
   - [Replies](#replies)
   - [Per-destination signing secrets](#per-destination-signing-secrets)
 - [Events API](#events-api)
+  - [Link unfurling (1.11)](#link-unfurling-111)
 - [Account linking](#account-linking)
   - [Identity store](#identity-store)
   - [Account resolver](#account-resolver)
@@ -395,6 +396,97 @@ public function onSlackEvent(SlackEventReceivedEvent $event): void
     if ($event->type === 'member_joined_channel') { /* … */ }
 }
 ```
+
+### Link unfurling (1.11)
+
+A link to your application pasted in Slack can show a preview (title, excerpt, optional footer and thumbnail), but only
+when **you** decide the member who posted it may see one. SlackKit handles the `link_shared` event and calls
+`chat.unfurl`; the read check is a host port:
+
+```php
+use Nowo\SlackKitBundle\Unfurl\SlackLinkUnfurlResolverInterface;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlCard;
+
+final readonly class WikiLinkUnfurlResolver implements SlackLinkUnfurlResolverInterface
+{
+    public function unfurl(string $teamId, string $slackUserId, array $urls): array
+    {
+        $account = $this->identities->verifiedAccount($teamId, $slackUserId); // your Slack ↔ account link
+        $cards   = [];
+        foreach ($urls as $url) {
+            $page = $this->pages->fromUrl($url);
+            if ($page !== null && $this->access->canRead($account, $page)) {
+                $cards[$url] = new SlackUnfurlCard($page->title, $page->excerpt, $url, 'Wiki');
+            }
+        }
+
+        return $cards; // URLs left out are not unfurled
+    }
+}
+```
+
+```yaml
+nowo_slack_kit:
+    ingress:
+        events_enabled: true
+        link_unfurl_resolver: App\Slack\WikiLinkUnfurlResolver
+        async: true                    # recommended: the resolver and chat.unfurl run in a worker
+```
+
+- **Off by default.** Without `link_unfurl_resolver` the `link_shared` event is only dispatched as
+  `SlackEventReceivedEvent` and nothing is sent to Slack.
+- **Who sees the card.** Slack shows it to everyone in the channel, including members of external organisations in
+  a Slack Connect channel, not only to the poster (see [SECURITY.md](SECURITY.md#link-unfurling-111)).
+- **The event is verified first**: signature with the 5-minute window, replay memory, `event_id` de-duplication
+  (Slack retries with `X-Slack-Retry-Num` answer 200 and do nothing), workspace and app checks. An event of a
+  workspace without an active installation is refused (403) before the resolver runs.
+- **The resolver receives** the verified workspace id, the poster's member id and at most 10 distinct `http(s)` URLs
+  of the event (malformed ones dropped). Return cards keyed by the URL exactly as given; other keys and other values
+  are ignored. **No card, no call**: SlackKit never sends a "not found" preview.
+- **`chat.unfurl` uses that workspace's bot token** (the installation of the event's `team_id`), with idle and total
+  timeouts of at most 2 seconds (`SlackApiClient::UNFURL_MAX_DURATION`). The cards are attached with the event's
+  `unfurl_id` and `source` when the event carries them, otherwise with its `channel` and `message_ts`.
+- **Where it runs: use `ingress.async: true` in production.** With it the whole event, unfurl included, is handled by
+  the Messenger worker and Slack gets its answer at once. With `async: false` everything runs inline before the
+  answer, which **must reach Slack within 3 seconds**: slow resolvers or `SlackEventReceivedEvent` listeners make
+  Slack retry (the retry is de-duplicated, so that unfurl is lost), and repeated slow or failed answers count towards
+  Slack disabling the app's event delivery. Inline, the resolver gets a budget of 0.8 seconds
+  (`LinkUnfurler::INLINE_RESOLVER_BUDGET`): when it takes longer, its cards are not sent and
+  `Slack link unfurl skipped: resolver over budget.` is logged.
+- **Resolve the pair, not the member.** The poster may belong to **another workspace** than `$teamId` (Slack Connect
+  channels, Enterprise Grid). Resolve `($teamId, $slackUserId)` to an account, never the member id alone; an
+  external member with no link in that workspace gets no card.
+- **Best effort.** Any failure of the unfurl step (a resolver exception, a Slack refusal such as `cannot_unfurl_url`
+  or `missing_scope`, a rate limit, an unreachable cache or installation store) is logged (installation, reason code
+  and exception class; never a URL, a token or an exception message) and the unfurl is dropped; the event is not
+  failed or retried, so its listeners never run twice because of it. A `429` is remembered per workspace with its `Retry-After`, so no `chat.unfurl` is sent for that
+  workspace until it has passed.
+- **`SlackUnfurlCard`** cleans every field (invalid UTF-8 replaced, control characters removed, title and footer on
+  one line) and limits it (title 150, excerpt 700, footer 150 characters, cut with `…`), and escapes `&`, `<`, `>` when
+  sent, so a page titled `<!channel>` shows as text and cannot notify, mention or link. The link and the thumbnail
+  must be absolute `https:` URLs (`BlockKitLimitException` otherwise); an empty title throws
+  `InvalidArgumentException`.
+
+Slack app manifest additions (merge them into the manifest of [INSTALLATION.md](INSTALLATION.md#create-the-slack-app)
+and reinstall the app so the new scopes are granted; `app.example.test` is a placeholder):
+
+```yaml
+features:
+  unfurl_domains:
+    - app.example.test          # the domains whose links Slack sends as link_shared (at most 5)
+oauth_config:
+  scopes:
+    bot:
+      - links:read              # receive link_shared
+      - links:write             # call chat.unfurl
+settings:
+  event_subscriptions:
+    request_url: https://app.example.test/slack/events
+    bot_events:
+      - link_shared
+```
+
+With "Add to Slack" (`installations.oauth`), add `links:read` and `links:write` to `installations.oauth.scopes`.
 
 ## Account linking
 
@@ -959,7 +1051,9 @@ store goes through interfaces you implement, and your accounts are only ever see
     e-mail and locale lookups by account id;
   - `SlackAccountResolverInterface` (`linking.account_resolver`) — the current account id;
   - `SlackInstallationStoreInterface` (`credentials.store: <service id>`) if you do not use InstanceSettings;
-    validate it with `SlackInstallationStoreContractTestCase`.
+    validate it with `SlackInstallationStoreContractTestCase`;
+  - `SlackLinkUnfurlResolverInterface` (`ingress.link_unfurl_resolver`, 1.11) — the read check of link previews: an
+    adapter that maps the Slack member to your account and asks your application layer which URLs it may read.
 - Application services that sign button values or drive account linking depend on `ButtonValueCodecInterface` and
   `AccountLinkerInterface` (since 1.2), so they can be unit-tested with doubles.
 - Treat `#[AsSlackActionHandler]` handlers as driving adapters (like controllers): read `SlackInteraction`

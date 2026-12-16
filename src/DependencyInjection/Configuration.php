@@ -123,6 +123,7 @@ final class Configuration implements ConfigurationInterface
                         ->integerNode('max_secret_candidates')->defaultValue(2)->min(1)->max(5)->end()
                         ->scalarNode('signing_secret_resolver')->defaultNull()->info('Service id implementing SigningSecretResolverInterface.')->end()
                         ->booleanNode('resolver_actors')->defaultFalse()->info('Resolve actors for clicks verified with a host secret bound to the click workspace (ResolvedSigningSecret). Trusts every holder of every such secret.')->end()
+                        ->scalarNode('link_unfurl_resolver')->defaultNull()->info('Service id implementing SlackLinkUnfurlResolverInterface: unfurls link_shared events (1.11, requires events_enabled). Off when null.')->end()
                         ->booleanNode('async')->defaultFalse()->info('Dispatch Events API callbacks to Messenger (requires symfony/messenger).')->end()
                         ->scalarNode('transport')->defaultValue('async')->cannotBeEmpty()->end()
                     ->end()

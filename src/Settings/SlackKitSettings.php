@@ -85,6 +85,7 @@ final class SlackKitSettings
         'ingress.events_enabled'               => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.events_enabled', 'env' => null],
         'ingress.replay_lock_factory'          => ['type' => 'string', 'default' => 'lock.factory', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.replay_lock_factory', 'env' => null],
         'ingress.signing_secret_resolver'      => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.signing_secret_resolver', 'env' => null],
+        'ingress.link_unfurl_resolver'         => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.link_unfurl_resolver', 'env' => null],
         'ingress.async'                        => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.async', 'env' => null],
         'ingress.transport'                    => ['type' => 'string', 'default' => 'async', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ingress.transport', 'env' => null],
         'interactions.legacy_value_key'        => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'interactions.legacy_value_key', 'env' => null],
