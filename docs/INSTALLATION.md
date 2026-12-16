@@ -136,6 +136,8 @@ oauth_config:
       - chat:write          # post and update messages, ephemeral answers
       - im:write            # open DMs (conversations.open)
       # - users:read.email  # only for "Find me by e-mail"
+      # - links:read        # only for link unfurling (ingress.link_unfurl_resolver, 1.11)
+      # - links:write       # only for link unfurling
 settings:
   interactivity:
     is_enabled: true
@@ -145,6 +147,7 @@ settings:
     bot_events:
       - app_uninstalled
       - tokens_revoked
+      # - link_shared       # only for link unfurling, with features.unfurl_domains (see USAGE.md)
   org_deploy_enabled: false
   socket_mode_enabled: false
 ```

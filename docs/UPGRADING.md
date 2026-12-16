@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.11.0](#to-1110)
 - [To 1.10.0](#to-1100)
   - [To 1.10.0 (REQ-RUNTIME-004)](#to-1100-req-runtime-004)
 - [To 1.9.0](#to-190)
@@ -32,6 +33,28 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.11.0
+
+From **1.10.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No breaking change and nothing to do: link unfurling is off until you set it up. To unfurl links to your application
+in Slack:
+
+1. Implement `Nowo\SlackKitBundle\Unfurl\SlackLinkUnfurlResolverInterface` (return a `SlackUnfurlCard` only for the
+   URLs the poster may read) and set `nowo_slack_kit.ingress.link_unfurl_resolver` to its service id, with
+   `ingress.events_enabled: true` (the build fails without it). `ingress.async: true` is recommended.
+2. Add the `links:read` and `links:write` bot scopes, the `link_shared` bot event and your domains under
+   `features.unfurl_domains` to the Slack app manifest, then reinstall the app (or add the scopes to
+   `installations.oauth.scopes` and reinstall through "Add to Slack").
+
+See [USAGE.md](USAGE.md#link-unfurling-111). `SlackApiClient` now also implements `Unfurl\SlackUnfurlApiInterface`
+(public alias); `EventsHandler` takes an optional fifth constructor argument (`?LinkUnfurler`). Hosts that build
+these services by hand need no change.
 
 ## To 1.10.0
 

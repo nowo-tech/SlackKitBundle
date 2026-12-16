@@ -35,6 +35,8 @@ use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
+use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlApiInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -145,6 +147,19 @@ final class ExtensionTest extends TestCase
         self::assertSame('cache.app', (string) $service->getDefinition('nowo_slack_kit.linking.confirmation_per_target.storage')->getArgument(0));
     }
 
+    public function testLinkUnfurlingIsWiredOnlyWithAResolver(): void
+    {
+        $off = $this->load(['ingress' => ['events_enabled' => true]]);
+        self::assertFalse($off->hasDefinition(LinkUnfurler::class));
+        self::assertNull($off->getDefinition(EventsHandler::class)->getArgument(4));
+        self::assertSame(SlackApiClient::class, (string) $off->getAlias(SlackUnfurlApiInterface::class));
+
+        $on = $this->load(['ingress' => ['events_enabled' => true, 'link_unfurl_resolver' => 'app.unfurls']]);
+        self::assertSame('app.unfurls', (string) $on->getDefinition(LinkUnfurler::class)->getArgument(0));
+        self::assertSame(SlackUnfurlApiInterface::class, (string) $on->getDefinition(LinkUnfurler::class)->getArgument(1));
+        self::assertSame(LinkUnfurler::class, (string) $on->getDefinition(EventsHandler::class)->getArgument(4));
+    }
+
     public function testHostStoreKeepsTheSettingsSectionWhenAsked(): void
     {
         $default = $this->load(['credentials' => ['store' => 'app.slack_store']]);
@@ -206,6 +221,7 @@ final class ExtensionTest extends TestCase
         yield 'legacy cutoff in another zone' => [['interactions' => ['legacy_until' => '2026-12-05T00:00:00+01:00']], InvalidConfigurationException::class];
         yield 'legacy map to link confirm (FS-I4)' => [['interactions' => ['legacy_value_key' => 'a', 'legacy_until' => '2026-12-05T00:00:00Z', 'legacy_action_map' => ['link_confirm' => 'nowo_slack_kit.link.confirm']]], InvalidConfigurationException::class];
         yield 'instance settings missing' => [[], LogicException::class, ['Nope\\Missing']];
+        yield 'link unfurl without the Events API' => [['ingress' => ['link_unfurl_resolver' => 'app.unfurls']], LogicException::class];
         yield 'async without messenger' => [['ingress' => ['async' => true]], LogicException::class, [1 => 'Nope\\Missing']];
         yield 'notifier missing' => [['notifier' => ['enabled' => true]], LogicException::class, [2 => 'Nope\\Missing']];
         yield 'host section with the instance_settings store' => [['credentials' => ['settings_section' => true]], InvalidConfigurationException::class];

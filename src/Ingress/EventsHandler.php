@@ -13,6 +13,7 @@ use Nowo\SlackKitBundle\Event\SlackEventReceivedEvent;
 use Nowo\SlackKitBundle\Event\SlackInstallationRevokedEvent;
 use Nowo\SlackKitBundle\Id\SlackEnterpriseId;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
+use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -26,7 +27,8 @@ use function is_string;
  * Handles a verified `event_callback` envelope (contract §5.4): `app_uninstalled` and `tokens_revoked` (naming the
  * installation's bot) revoke the installation of the envelope's workspace once and dispatch
  * {@see SlackInstallationRevokedEvent} with its bindings; then every event is dispatched as
- * {@see SlackEventReceivedEvent}. Also the Messenger handler of {@see HandleSlackEvent}.
+ * {@see SlackEventReceivedEvent}; with a link unfurl resolver (1.11), `link_shared` events are then unfurled by
+ * {@see LinkUnfurler}. Also the Messenger handler of {@see HandleSlackEvent}.
  */
 #[AsMessageHandler]
 final readonly class EventsHandler
@@ -36,12 +38,14 @@ final readonly class EventsHandler
      * @param EventDispatcherInterface $events event dispatcher
      * @param ClockInterface $clock clock
      * @param SlackInstallationBindingStoreInterface|null $bindings binding store (`installations.binding_store`)
+     * @param LinkUnfurler|null $unfurler link unfurling (`ingress.link_unfurl_resolver`, 1.11); off when null
      */
     public function __construct(
         private SlackInstallationStoreInterface $store,
         private EventDispatcherInterface $events,
         private ClockInterface $clock,
         private ?SlackInstallationBindingStoreInterface $bindings = null,
+        private ?LinkUnfurler $unfurler = null,
     ) {
     }
 
@@ -79,6 +83,10 @@ final readonly class EventsHandler
             $event,
             $verifiedByOwnApp,
         ));
+
+        if ($type === 'link_shared' && $this->unfurler instanceof LinkUnfurler) {
+            $this->unfurler->handle($key, $event);
+        }
     }
 
     /**

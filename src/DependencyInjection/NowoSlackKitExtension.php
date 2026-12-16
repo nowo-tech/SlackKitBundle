@@ -73,6 +73,8 @@ use Nowo\SlackKitBundle\Settings\SlackSettingsNoticeProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use Nowo\SlackKitBundle\Twig\SlackKitTwigExtension;
+use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlApiInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\IteratorArgument;
 use Symfony\Component\DependencyInjection\Argument\ServiceLocatorArgument;
@@ -156,7 +158,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{default_locale: string, runtime_settings: array{source: string}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
+        /** @var array{default_locale: string, runtime_settings: array{source: string}, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, link_unfurl_resolver: string|null, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
         $this->assertSecretsFromEnvironment($container, $config);
@@ -470,6 +472,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->setAlias(SlackApiClientInterface::class, SlackApiClient::class)->setPublic(true);
         // Low-level page reader (1.9): no scope or binding check; multi-tenant hosts use SlackChannelDirectoryInterface.
         $container->setAlias(SlackChannelListerInterface::class, SlackApiClient::class)->setPublic(true);
+        $container->setAlias(SlackUnfurlApiInterface::class, SlackApiClient::class)->setPublic(true);
         // Audit FS-L2: the webhook URL is a bearer secret; its client has no logger and is not traced by the profiler.
         $container->setDefinition(self::WEBHOOK_HTTP_CLIENT, (new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create']));
         $container->setDefinition(IncomingWebhookClient::class, (new Definition(IncomingWebhookClient::class, [
@@ -594,7 +597,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     private function registerIngress(ContainerBuilder $container, array $config, bool $bindings = false): array
     {
-        /** @var array{ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, async: bool, transport: string}, installations: array{own_app_actors: bool}} $config */
+        /** @var array{ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, link_unfurl_resolver: string|null, async: bool, transport: string}, installations: array{own_app_actors: bool}} $config */
         $ingress = $config['ingress'];
         $prefix  = '/' . trim($ingress['prefix'], '/');
         $paths   = [
@@ -611,11 +614,24 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
 
         $container->setDefinition(SignatureVerifier::class, new Definition(SignatureVerifier::class, [new Reference('clock'), $ingress['max_skew_seconds']]));
         $container->setDefinition(ReplayGuard::class, new Definition(ReplayGuard::class, [new Reference($ingress['replay_lock_factory']), $ingress['max_skew_seconds'], null, false]));
+        $unfurler = null;
+        if (is_string($ingress['link_unfurl_resolver'])) {
+            if (!$ingress['events_enabled']) {
+                throw new LogicException('NowoSlackKitBundle: nowo_slack_kit.ingress.link_unfurl_resolver requires nowo_slack_kit.ingress.events_enabled.');
+            }
+            $container->setDefinition(LinkUnfurler::class, (new Definition(LinkUnfurler::class, [
+                new Reference($ingress['link_unfurl_resolver']),
+                new Reference(SlackUnfurlApiInterface::class),
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]))->addTag('monolog.logger', ['channel' => 'slack']));
+            $unfurler = new Reference(LinkUnfurler::class);
+        }
         $events = (new Definition(EventsHandler::class, [
             new Reference(SlackInstallationStoreInterface::class),
             new Reference('event_dispatcher'),
             new Reference('clock'),
             $bindings ? new Reference(SlackInstallationBindingStoreInterface::class) : null,
+            $unfurler,
         ]));
         if ($ingress['async']) {
             // REQ-MSG-001: registered as a Messenger handler only with `ingress.async: true`, from its #[AsMessageHandler].

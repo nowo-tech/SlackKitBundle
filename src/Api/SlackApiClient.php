@@ -12,6 +12,9 @@ use Nowo\SlackKitBundle\Event\SlackInstallationUnhealthyEvent;
 use Nowo\SlackKitBundle\Id\SlackChannelId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlApiInterface;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlCard;
+use Nowo\SlackKitBundle\Unfurl\SlackUnfurlTarget;
 use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -32,12 +35,13 @@ use function strlen;
 use function trim;
 
 use const JSON_THROW_ON_ERROR;
+use const PHP_FLOAT_MAX;
 
 /**
  * The Slack Web API client (contract §4): constant base URL, token in the `Authorization` header only, no redirects,
  * idle and total timeouts, a response size cap, typed errors and rate limits that are thrown, never slept on.
  */
-final readonly class SlackApiClient implements SlackApiClientInterface, SlackUserDirectoryInterface, SlackChannelListerInterface
+final readonly class SlackApiClient implements SlackApiClientInterface, SlackUserDirectoryInterface, SlackChannelListerInterface, SlackUnfurlApiInterface
 {
     /** The only host the client talks to. */
     public const BASE_URL = 'https://slack.com/api/';
@@ -53,6 +57,12 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
 
     /** Default wait when Slack rate limits without `Retry-After`. */
     public const DEFAULT_RETRY_AFTER = 30;
+
+    /**
+     * Longest idle and total time of a `chat.unfurl` call, in seconds (1.11): it may run before the Events API answer,
+     * which Slack expects within 3 seconds.
+     */
+    public const UNFURL_MAX_DURATION = 2.0;
 
     /**
      * @param HttpClientInterface $http Symfony HttpClient (a MockHttpClient in tests and the demo)
@@ -222,11 +232,27 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     }
 
     /**
+     * `chat.unfurl` (1.11): the cards keyed by URL, each sent as an escaped message attachment. Time-bound by
+     * {@see self::UNFURL_MAX_DURATION}.
+     *
+     * @param array<string, SlackUnfurlCard> $cards
+     */
+    public function unfurl(SlackInstallationKey $installation, SlackUnfurlTarget $target, array $cards): void
+    {
+        $unfurls = [];
+        foreach ($cards as $url => $card) {
+            $unfurls[$url] = $card->toUnfurl();
+        }
+        $this->call($installation, 'chat.unfurl', $target->arguments + ['unfurls' => $unfurls], null, self::UNFURL_MAX_DURATION);
+    }
+
+    /**
      * @param array<string, mixed> $arguments
+     * @param float $durationCap upper bound of the idle and total timeouts of this call, in seconds
      *
      * @return array<string, mixed>
      */
-    private function call(SlackInstallationKey $key, string $method, array $arguments, ?SlackInstallation $installation = null): array
+    private function call(SlackInstallationKey $key, string $method, array $arguments, ?SlackInstallation $installation = null, float $durationCap = PHP_FLOAT_MAX): array
     {
         $installation ??= $this->installation($key);
         $now = $this->clock->now()->getTimestamp();
@@ -241,8 +267,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         $cap     = $policy->maxResponseBytes;
         $options = [
             'headers'       => ['Authorization' => 'Bearer ' . $installation->botToken->reveal(), 'User-Agent' => $this->userAgent],
-            'timeout'       => $policy->timeout,
-            'max_duration'  => $policy->maxDuration,
+            'timeout'       => min($policy->timeout, $durationCap),
+            'max_duration'  => min($policy->maxDuration, $durationCap),
             'max_redirects' => 0,
             // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
             'on_progress' => static function (int $downloaded, int $total) use ($cap): void {

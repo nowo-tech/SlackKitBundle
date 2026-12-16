@@ -84,6 +84,7 @@ nowo_slack_kit:
         max_secret_candidates: 2      # 1..5
         signing_secret_resolver: null # service id implementing SigningSecretResolverInterface
         resolver_actors: false        # resolve actors for resolver-verified clicks bound to a workspace (opt-in)
+        link_unfurl_resolver: null    # service id implementing SlackLinkUnfurlResolverInterface (1.11; needs events_enabled)
         async: false                  # Events API callbacks through Messenger (requires symfony/messenger)
         transport: async
 
@@ -254,6 +255,13 @@ Routes (loaded by the `nowo_slack_kit` route loader):
   (`auth.test` with the destination's own bot token, OAuth, or an operator), never from a value typed or chosen by
   whoever holds or pasted the destination secret, or the actor spoofing of FS-M1 returns under the opt-in. The opt-in
   only restores the actor: legacy unsigned values and link confirmations stay refused on resolver-verified clicks.
+- `link_unfurl_resolver` (1.11): a host service implementing `Unfurl\SlackLinkUnfurlResolverInterface`. When set,
+  verified `link_shared` events are unfurled with `chat.unfurl` for the URLs the service returns a card for; off when
+  null. Requires `events_enabled: true` (the build fails otherwise), the `links:read` / `links:write` scopes, the
+  `link_shared` bot event and the app's unfurl domains ([USAGE.md](USAGE.md#link-unfurling-111)). The unfurl runs in
+  the Messenger worker with `async: true`, inline before the answer otherwise (`chat.unfurl` is capped at 2 seconds).
+  The `event_id` de-duplication uses the same `replay_lock_factory` store as the replay memory, so it holds across
+  servers and worker restarts only on an expiring shared store (Redis, DBAL / PDO).
 - `async: true` sends verified `event_callback` envelopes to Messenger as `HandleSlackEvent` on `transport` and
   answers Slack at once; `false` dispatches them inline.
 
@@ -469,6 +477,7 @@ The container build fails when:
 - a security switch (`ingress.enabled`, `ingress.events_enabled`, `ingress.async`, `linking.enabled`,
   `linking.email_lookup`, `test_connection.enabled`, `notifier.enabled`) is not a literal boolean;
 - `default_app` is not a key of `apps`;
+- `ingress.link_unfurl_resolver` without `ingress.events_enabled: true`;
 - `linking.enabled` without `identity_store` and `account_resolver`;
 - `ingress.async` without `symfony/messenger`, `notifier.enabled` without `symfony/notifier`,
   `credentials.store: instance_settings` or `credentials.settings_section: true` without InstanceSettingsBundle;
@@ -553,7 +562,7 @@ encrypted, or the host's `SlackInstallationStoreInterface`).
 | `installations.binding_store`, `actor_filter`, `oauth.enabled`, `oauth.authorizer`, `oauth.account_resolver`, `oauth.return_route` | string / bool | null / false | no | wiring and existence of routes |
 | `installations.own_app_actors` | bool | false | no | security: who may act for a click |
 | `installations.oauth.scopes`, `optional_scopes`, `state_ttl` | list / int | see reference | no | security: required grant and install-state lifetime |
-| `ingress.enabled`, `prefix`, `interactions_path`, `events_path`, `events_enabled`, `async`, `transport`, `replay_lock_factory`, `signing_secret_resolver` | bool / string | see reference | no | routes and wiring |
+| `ingress.enabled`, `prefix`, `interactions_path`, `events_path`, `events_enabled`, `async`, `transport`, `replay_lock_factory`, `signing_secret_resolver`, `link_unfurl_resolver` | bool / string | see reference | no | routes and wiring |
 | `ingress.max_body_bytes`, `max_skew_seconds`, `max_secret_candidates`, `resolver_actors` | int / bool | `1048576`, `300`, `2`, false | no | security: checks of unauthenticated requests before and during signature verification |
 | `interactions.value_ttl` | ISO-8601 duration | `P30D` | no | security: lifetime of signed button values |
 | `interactions.previous_secrets` | list | `[]` | yes | system signing keys (`kernel.secret` rotation) |

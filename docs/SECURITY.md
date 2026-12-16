@@ -16,6 +16,7 @@ Report vulnerabilities as described in [.github/SECURITY.md](../.github/SECURITY
 - [Identities per workspace (1.4, spec 237 T000b)](#identities-per-workspace-14-spec-237-t000b)
 - [Channel listing (1.9, spec 275)](#channel-listing-19-spec-275)
 - [Runtime settings and env-only controls (1.10)](#runtime-settings-and-env-only-controls-110)
+- [Link unfurling (1.11)](#link-unfurling-111)
 - [Residual risks](#residual-risks)
 - [Host responsibilities](#host-responsibilities)
 - [Testing with fakes only](#testing-with-fakes-only)
@@ -262,6 +263,33 @@ Slack credentials: the signing secret and bot token keep their existing encrypte
 `slack` Instance Settings section). `apps.<name>.client_secret` stays an `%env()%` value in 1.10 (owner question:
 serve it from encrypted storage in a later minor).
 
+## Link unfurling (1.11)
+
+`link_shared` → `chat.unfurl` (opt-in, `ingress.link_unfurl_resolver`). Controls:
+
+- **Same ingress as every Events API callback**: content type, body cap, signature with the 5-minute window
+  (constant-time compare over the raw body), signature replay memory, `event_id` de-duplication for an hour on the
+  `replay_lock_factory` store (shared across servers and worker restarts on Redis / DBAL; no static state), workspace
+  and app checks. Unverified, stale, replayed or unknown-workspace requests never reach the resolver.
+- **The host decides who sees what.** The resolver gets the verified workspace and poster ids and returns cards only
+  for the URLs that member may read; no card means no Slack call, so a restricted page does not even reveal that it
+  exists. Cards for URLs that were not in the event are ignored.
+- **Token isolation.** `chat.unfurl` is sent with the bot token of the event's own installation only (the same
+  per-workspace lookup as every other call); a store answer for another workspace is refused.
+- **Injection.** Card text is escaped for Slack (`&`, `<`, `>`) when sent, so a page title such as `<!channel>` or
+  `<https://evil.example|Sign in>` shows as text and cannot notify, mention or link. Every field is length-limited and
+  stripped of control characters and invalid UTF-8; the title link and the thumbnail must be absolute `https:` URLs.
+- **Bounded work per event.** At most 10 distinct, well-formed `http(s)` URLs of at most 3000 characters reach the
+  resolver; `chat.unfurl` is capped at 2 seconds.
+- **Rate limits and errors.** A `429` is remembered per workspace with its `Retry-After` (capped by
+  `rate_limit.max_retry_after`) and never slept on; the unfurl is dropped. Logs carry the installation key, a reason
+  code and a card count; never a URL, a token, the signing secret or a card's text.
+
+Residual: an unfurl is shown to everyone who can see the Slack message, not only to the poster. The read check is
+made for the poster, so a member who may read a page and pastes its link into a channel shows its title and excerpt
+to that channel, exactly as if they had copied the text. Resolvers that care should unfurl only content that is
+public inside the workspace, or limit the excerpt.
+
 ## Residual risks
 
 - **Replay memory needs an expiring shared lock store.** Outside debug and test only an allowlist builds (Redis,
@@ -340,7 +368,9 @@ serve it from encrypted storage in a later minor).
 - Authorise every handler with the actor's own access; keep handlers idempotent (Events API delivery is
   at-least-once).
 - Keep incoming-webhook URLs and per-destination signing secrets encrypted.
-- Disclose what goes to Slack (DMs, e-mail lookup) in the privacy notice; export and erase the Slack columns of your
+- With link unfurling, check the poster's read access in `SlackLinkUnfurlResolverInterface` for every URL and keep it
+  fast (or use `ingress.async: true`).
+- Disclose what goes to Slack (DMs, e-mail lookup, link previews) in the privacy notice; export and erase the Slack columns of your
   accounts with the rest of the personal data.
 
 ## Testing with fakes only

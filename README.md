@@ -48,6 +48,9 @@ per-request buffer (deferred Slack answers) is flushed on `kernel.terminate` and
   session-scoped stores fail the production build), `event_id`
   de-duplication, workspace and app id checks, fixed refusal bodies. Clicks verified with a host-resolved
   (per-destination) secret never get an actor unless you opt in.
+- ✅ **Link unfurling (1.11, opt-in)** — `link_shared` → `chat.unfurl` with the workspace's bot token, only for the
+  URLs a host `SlackLinkUnfurlResolverInterface` returns a card for (the read check is yours); cards are
+  length-limited and escaped so a page title cannot produce `<!channel>` or links.
 - ✅ **`nsk1` button values** — `nsk1.<payload>.<mac>`: canonical JSON, HKDF-SHA256 key from `kernel.secret`, 128-bit
   MAC bound to the `action_id`, expiry, optional workspace, verify-only keys after a secret rotation. Byte-compatible
   with symfony-beacon 1.122.1 (the contract's three test vectors are in the test suite).
