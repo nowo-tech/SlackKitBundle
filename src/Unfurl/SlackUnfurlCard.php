@@ -21,7 +21,8 @@ use const ENT_SUBSTITUTE;
 /**
  * The preview of one link (1.11): a title, an excerpt and optional link, footer and image. Built from host data that
  * may come from a page anyone can edit, so every field is cleaned on construction (invalid UTF-8 replaced, control
- * characters dropped, length limited with an ellipsis) and escaped for Slack mrkdwn (`&`, `<`, `>`) when sent, so a
+ * characters and invisible formatting characters such as bidi overrides and zero-width spaces dropped, length limited
+ * with an ellipsis) and escaped for Slack mrkdwn (`&`, `<`, `>`) when sent, so a
  * crafted title can never produce `<!channel>`, a mention or a disguised link. The link and the image must be absolute
  * `https:` URLs.
  */
@@ -103,13 +104,15 @@ final readonly class SlackUnfurlCard
     }
 
     /**
-     * Valid UTF-8, no control characters (line breaks only when `$multiline`), trimmed and cut to `$max` characters.
+     * Valid UTF-8, no control characters (line breaks only when `$multiline`) and no invisible formatting characters
+     * (Unicode Cf: bidi overrides and isolates, zero-width spaces and joiners, byte order mark; audit ZLM-I4), trimmed
+     * and cut to `$max` characters.
      */
     private static function clean(string $value, int $max, bool $multiline): string
     {
         $value = htmlspecialchars_decode(htmlspecialchars($value, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'), ENT_NOQUOTES);
         $value = (string) preg_replace($multiline ? '/\r\n?/u' : '/[\r\n\t]+/u', $multiline ? "\n" : ' ', $value);
-        $value = trim((string) preg_replace($multiline ? '/[^\P{Cc}\n]+/u' : '/\p{Cc}+/u', '', $value));
+        $value = trim((string) preg_replace($multiline ? '/(?:[^\P{Cc}\n]|\p{Cf})+/u' : '/[\p{Cc}\p{Cf}]+/u', '', $value));
         if (preg_match('/^.{' . ($max + 1) . '}/us', $value) !== 1) {
             return $value;
         }

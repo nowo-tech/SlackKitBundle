@@ -435,6 +435,8 @@ nowo_slack_kit:
 
 - **Off by default.** Without `link_unfurl_resolver` the `link_shared` event is only dispatched as
   `SlackEventReceivedEvent` and nothing is sent to Slack.
+- **Who sees the card.** Slack shows it to everyone in the channel, including members of external organisations in
+  a Slack Connect channel, not only to the poster (see [SECURITY.md](SECURITY.md#link-unfurling-111)).
 - **The event is verified first**: signature with the 5-minute window, replay memory, `event_id` de-duplication
   (Slack retries with `X-Slack-Retry-Num` answer 200 and do nothing), workspace and app checks. An event of a
   workspace without an active installation is refused (403) before the resolver runs.
@@ -442,14 +444,22 @@ nowo_slack_kit:
   of the event (malformed ones dropped). Return cards keyed by the URL exactly as given; other keys and other values
   are ignored. **No card, no call**: SlackKit never sends a "not found" preview.
 - **`chat.unfurl` uses that workspace's bot token** (the installation of the event's `team_id`), with idle and total
-  timeouts of at most 2 seconds (`SlackApiClient::UNFURL_MAX_DURATION`). Messages being written are unfurled with the
-  event's `unfurl_id` and `source`; posted messages with `channel` and `message_ts`.
-- **Where it runs.** With `ingress.async: true` the whole event, unfurl included, is handled by the Messenger worker
-  and Slack gets its answer at once. With `async: false` it runs inline before the answer: keep the resolver fast,
-  since Slack expects the answer within 3 seconds and retries otherwise (the retry is de-duplicated).
-- **Best effort.** A resolver exception, a Slack refusal (`cannot_unfurl_url`, `missing_scope`, …) or a rate limit is
-  logged (reason, installation and card count; never a URL or a token) and the unfurl is dropped; the event is not
-  failed or retried. A `429` is remembered per workspace with its `Retry-After`, so no `chat.unfurl` is sent for that
+  timeouts of at most 2 seconds (`SlackApiClient::UNFURL_MAX_DURATION`). The cards are attached with the event's
+  `unfurl_id` and `source` when the event carries them, otherwise with its `channel` and `message_ts`.
+- **Where it runs: use `ingress.async: true` in production.** With it the whole event, unfurl included, is handled by
+  the Messenger worker and Slack gets its answer at once. With `async: false` everything runs inline before the
+  answer, which **must reach Slack within 3 seconds**: slow resolvers or `SlackEventReceivedEvent` listeners make
+  Slack retry (the retry is de-duplicated, so that unfurl is lost), and repeated slow or failed answers count towards
+  Slack disabling the app's event delivery. Inline, the resolver gets a budget of 0.8 seconds
+  (`LinkUnfurler::INLINE_RESOLVER_BUDGET`): when it takes longer, its cards are not sent and
+  `Slack link unfurl skipped: resolver over budget.` is logged.
+- **Resolve the pair, not the member.** The poster may belong to **another workspace** than `$teamId` (Slack Connect
+  channels, Enterprise Grid). Resolve `($teamId, $slackUserId)` to an account, never the member id alone; an
+  external member with no link in that workspace gets no card.
+- **Best effort.** Any failure of the unfurl step (a resolver exception, a Slack refusal such as `cannot_unfurl_url`
+  or `missing_scope`, a rate limit, an unreachable cache or installation store) is logged (installation, reason code
+  and exception class; never a URL, a token or an exception message) and the unfurl is dropped; the event is not
+  failed or retried, so its listeners never run twice because of it. A `429` is remembered per workspace with its `Retry-After`, so no `chat.unfurl` is sent for that
   workspace until it has passed.
 - **`SlackUnfurlCard`** cleans every field (invalid UTF-8 replaced, control characters removed, title and footer on
   one line) and limits it (title 150, excerpt 700, footer 150 characters, cut with `…`), and escapes `&`, `<`, `>` when

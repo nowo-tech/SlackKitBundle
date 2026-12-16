@@ -259,7 +259,10 @@ Routes (loaded by the `nowo_slack_kit` route loader):
   verified `link_shared` events are unfurled with `chat.unfurl` for the URLs the service returns a card for; off when
   null. Requires `events_enabled: true` (the build fails otherwise), the `links:read` / `links:write` scopes, the
   `link_shared` bot event and the app's unfurl domains ([USAGE.md](USAGE.md#link-unfurling-111)). The unfurl runs in
-  the Messenger worker with `async: true`, inline before the answer otherwise (`chat.unfurl` is capped at 2 seconds).
+  the Messenger worker with `async: true` (**recommended in production**), inline before the answer otherwise. Inline,
+  the whole answer (listeners, resolver, `chat.unfurl` capped at 2 seconds) must reach Slack within 3 seconds: slow
+  answers make Slack retry and repeated ones count towards Slack disabling event delivery. The resolver gets a
+  0.8-second budget inline; over it, the unfurl is skipped and logged.
   The `event_id` de-duplication uses the same `replay_lock_factory` store as the replay memory, so it holds across
   servers and worker restarts only on an expiring shared store (Redis, DBAL / PDO).
 - `async: true` sends verified `event_callback` envelopes to Messenger as `HandleSlackEvent` on `transport` and

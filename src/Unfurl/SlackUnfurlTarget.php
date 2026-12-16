@@ -17,10 +17,10 @@ use function preg_match;
 final readonly class SlackUnfurlTarget
 {
     /** Accepted message timestamp / unfurl id. */
-    public const TS_PATTERN = '/^[0-9]{1,12}\.[0-9]{1,8}$/';
+    public const TS_PATTERN = '/^[0-9]{1,12}\.[0-9]{1,8}$/D';
 
     /** Accepted `source` values. */
-    public const SOURCE_PATTERN = '/^[a-z_]{1,40}$/';
+    public const SOURCE_PATTERN = '/^[a-z_]{1,40}$/D';
 
     /**
      * @param array<string, string> $arguments the `chat.unfurl` arguments naming the target
@@ -50,7 +50,7 @@ final readonly class SlackUnfurlTarget
      */
     public static function unfurlId(string $unfurlId, string $source): self
     {
-        if (preg_match('/^[A-Za-z0-9._\-]{1,128}$/', $unfurlId) !== 1 || preg_match(self::SOURCE_PATTERN, $source) !== 1) {
+        if (preg_match('/^[A-Za-z0-9._\-]{1,128}$/D', $unfurlId) !== 1 || preg_match(self::SOURCE_PATTERN, $source) !== 1) {
             throw new InvalidArgumentException('Malformed Slack unfurl id or source.');
         }
 

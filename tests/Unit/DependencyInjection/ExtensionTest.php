@@ -158,6 +158,10 @@ final class ExtensionTest extends TestCase
         self::assertSame('app.unfurls', (string) $on->getDefinition(LinkUnfurler::class)->getArgument(0));
         self::assertSame(SlackUnfurlApiInterface::class, (string) $on->getDefinition(LinkUnfurler::class)->getArgument(1));
         self::assertSame(LinkUnfurler::class, (string) $on->getDefinition(EventsHandler::class)->getArgument(4));
+        self::assertSame(LinkUnfurler::INLINE_RESOLVER_BUDGET, $on->getDefinition(LinkUnfurler::class)->getArgument(3), 'inline: resolver budget');
+
+        $async = $this->load(['ingress' => ['events_enabled' => true, 'async' => true, 'link_unfurl_resolver' => 'app.unfurls']]);
+        self::assertNull($async->getDefinition(LinkUnfurler::class)->getArgument(3), 'async: no budget');
     }
 
     public function testHostStoreKeepsTheSettingsSectionWhenAsked(): void

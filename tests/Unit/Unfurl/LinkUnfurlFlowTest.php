@@ -7,6 +7,8 @@ namespace Nowo\SlackKitBundle\Tests\Unit\Unfurl;
 use Nowo\SlackKitBundle\Api\ApiPolicy;
 use Nowo\SlackKitBundle\Api\ClientMemory;
 use Nowo\SlackKitBundle\Api\SlackApiClient;
+use Nowo\SlackKitBundle\Credentials\InMemoryInstallationStore;
+use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Event\SlackEventReceivedEvent;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
 use Nowo\SlackKitBundle\Tests\Support\FakeUnfurlResolver;
@@ -15,6 +17,8 @@ use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
 use Nowo\SlackKitBundle\Unfurl\SlackUnfurlCard;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemPoolInterface;
+use RuntimeException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -198,10 +202,31 @@ final class LinkUnfurlFlowTest extends TestCase
         self::assertCount(1, $ingress->events->of(SlackEventReceivedEvent::class));
     }
 
-    private function ingress(bool $otherWorkspace = false): Ingress
+    public function testInfrastructureFailuresNeverFailTheEvent(): void
     {
-        $store = Fake::store();
-        if ($otherWorkspace) {
+        $this->resolver->cards = [self::URL => new SlackUnfurlCard('Page one')];
+        $cache                 = $this->createStub(CacheItemPoolInterface::class);
+        $cache->method('getItem')->willThrowException(new RuntimeException('cache down'));
+        $store = $this->createStub(SlackInstallationStoreInterface::class);
+        $store->method('find')->willThrowException(new RuntimeException('store down'));
+
+        foreach (['cache' => $this->ingress(false, $cache), 'store' => $this->ingress(false, null, $store)] as $case => $ingress) {
+            $body = $this->event('Ev0000001' . ($case === 'cache' ? 'A' : 'B'));
+            self::assertSame(200, $ingress->controller->events($this->request($body, Fake::signed($body)))->getStatusCode(), $case);
+            self::assertCount(1, $ingress->events->of(SlackEventReceivedEvent::class), $case . ': listeners ran once, no retry');
+        }
+
+        self::assertSame([], $this->requests);
+        $failed = array_values(array_filter($this->logger->records, static fn (array $r): bool => $r['message'] === 'Slack link unfurl failed.'));
+        self::assertCount(2, $failed);
+        self::assertSame(['installation' => 'default:' . Fake::TEAM, 'reason' => 'unfurl', 'exception' => RuntimeException::class], $failed[0]['context']);
+        self::assertStringNotContainsString('down', (string) json_encode($this->logger->records), 'only the exception class is logged');
+    }
+
+    private function ingress(bool $otherWorkspace = false, ?CacheItemPoolInterface $cache = null, ?SlackInstallationStoreInterface $clientStore = null): Ingress
+    {
+        $store = $clientStore ?? Fake::store();
+        if ($otherWorkspace && $store instanceof InMemoryInstallationStore) {
             $store->save(Fake::installation(Fake::OTHER_TEAM, Fake::OTHER_TOKEN));
         }
         $http = new MockHttpClient(function (string $method, string $url, array $options): MockResponse {
@@ -209,7 +234,7 @@ final class LinkUnfurlFlowTest extends TestCase
 
             return array_shift($this->responses) ?? Fake::ok();
         });
-        $client  = new SlackApiClient($http, $store, new ApiPolicy(), new ClientMemory(new ArrayAdapter()), new MockClock('@' . Fake::NOW), null, $this->logger);
+        $client  = new SlackApiClient($http, $store, new ApiPolicy(), new ClientMemory($cache ?? new ArrayAdapter()), new MockClock('@' . Fake::NOW), null, $this->logger);
         $ingress = new Ingress(unfurler: new LinkUnfurler($this->resolver, $client, $this->logger));
         if ($otherWorkspace) {
             $ingress->store->save(Fake::installation(Fake::OTHER_TEAM, Fake::OTHER_TOKEN));

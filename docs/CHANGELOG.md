@@ -72,6 +72,14 @@ All notable changes to this project are documented here. The format follows
   `<!channel>`, mentions or links.
 - `Unfurl\SlackUnfurlApiInterface` (`chat.unfurl`), implemented by `SlackApiClient` and aliased publicly;
   `Unfurl\SlackUnfurlTarget` (posted message or `unfurl_id` + `source`).
+- Pre-tag audit ZLM folded in: any failure of the unfurl step (cache, installation store, resolver, Slack) is caught
+  and logged with its class and reason code only, so the event is never answered 500 and its listeners never run
+  twice; inline (`ingress.async: false`) the resolver has a 0.8-second budget (`LinkUnfurler::INLINE_RESOLVER_BUDGET`)
+  after which the unfurl is skipped; card fields also lose Unicode format characters (bidi overrides, zero-width
+  characters, BOM); URL, timestamp, `unfurl_id` and `source` checks no longer accept a trailing newline. Docs: the
+  3-second answer of inline mode (`ingress.async: true` recommended in production), resolving the
+  `(teamId, slackUserId)` pair (Slack Connect / Enterprise Grid), cards visible to external organisations in Slack
+  Connect channels.
 - Documentation: Slack app manifest additions (`links:read`, `links:write`, `link_shared`, `unfurl_domains`) in USAGE,
   INSTALLATION and CONFIGURATION; SECURITY section "Link unfurling (1.11)".
 

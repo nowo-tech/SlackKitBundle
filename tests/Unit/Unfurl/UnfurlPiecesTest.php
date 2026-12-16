@@ -48,6 +48,13 @@ final class UnfurlPiecesTest extends TestCase
         self::assertSame(str_repeat('x', SlackUnfurlCard::MAX_TITLE), $exact->title);
 
         self::assertSame("Bad \u{FFFD} byte", (new SlackUnfurlCard("Bad \xC3 byte"))->title, 'invalid UTF-8 is replaced');
+
+        // ZLM-I4: bidi overrides and isolates, zero-width characters and the BOM are removed from every field.
+        $hidden = "\u{202E}A\u{202A}\u{200B}B\u{200F}\u{2066}C\u{2069}\u{FEFF}";
+        $card   = new SlackUnfurlCard($hidden, $hidden . "\n" . $hidden, null, $hidden);
+        self::assertSame('ABC', $card->title);
+        self::assertSame("ABC\nABC", $card->text);
+        self::assertSame('ABC', $card->footer);
     }
 
     public function testCardRefusals(): void
@@ -92,6 +99,9 @@ final class UnfurlPiecesTest extends TestCase
             ['unfurl_id' => 'bad id', 'source' => 'composer'],
             ['unfurl_id' => 'C1.2', 'source' => 'Composer!'],
             ['unfurl_id' => 'C1.2'],
+            ['channel' => Fake::CHANNEL, 'message_ts' => "1.2\n"],
+            ['unfurl_id' => "C1.2\n", 'source' => 'composer'],
+            ['unfurl_id' => 'C1.2', 'source' => "composer\n"],
         ] as $event) {
             self::assertNull(SlackUnfurlTarget::fromEvent($event), (string) json_encode($event));
         }
@@ -107,7 +117,7 @@ final class UnfurlPiecesTest extends TestCase
         $unfurler->handle($key, ['user' => 'not-a-user'] + $good);
         $unfurler->handle($key, ['message_ts' => 'x'] + $good);
         $unfurler->handle($key, ['links' => 'x'] + $good);
-        $unfurler->handle($key, ['links' => [['url' => 'ftp://beacon.example/x'], ['url' => 'https://a.example/<x>'], ['url' => 'https://a.example/b|c'], ['url' => 'https://' . str_repeat('a', 3001)], ['url' => 3], 'x']] + $good);
+        $unfurler->handle($key, ['links' => [['url' => 'ftp://beacon.example/x'], ['url' => 'https://a.example/<x>'], ['url' => 'https://a.example/b|c'], ['url' => 'https://' . str_repeat('a', 3001)], ['url' => "https://beacon.example/x\n"], ['url' => 3], 'x']] + $good);
 
         self::assertSame([], $resolver->calls);
         self::assertSame([], $api->calls);
@@ -146,9 +156,24 @@ final class UnfurlPiecesTest extends TestCase
         $unfurler->handle($this->key(), $this->linkShared());
         self::assertCount(1, $api->calls);
 
-        self::assertSame(['Slack link unfurl resolver failed.', 'Slack link unfurl refused.'], $logger->messages());
+        self::assertSame(['Slack link unfurl failed.', 'Slack link unfurl refused.'], $logger->messages());
         self::assertSame('cannot_unfurl_url', $logger->records[1]['context']['reason']);
         self::assertStringNotContainsString('beacon.example', (string) json_encode($logger->records));
+    }
+
+    public function testASlowResolverGetsNoSlackCallInline(): void
+    {
+        $resolver        = new FakeUnfurlResolver();
+        $resolver->cards = ['https://beacon.example/wiki/1' => new SlackUnfurlCard('One')];
+        $api             = new RecordingUnfurlApi();
+        $logger          = new RecordingLogger();
+
+        (new LinkUnfurler($resolver, $api, $logger, 0.0))->handle($this->key(), $this->linkShared());
+
+        self::assertCount(1, $resolver->calls);
+        self::assertSame([], $api->calls);
+        self::assertSame(['Slack link unfurl skipped: resolver over budget.'], $logger->messages());
+        self::assertSame('resolver_budget', $logger->records[0]['context']['reason']);
     }
 
     /**

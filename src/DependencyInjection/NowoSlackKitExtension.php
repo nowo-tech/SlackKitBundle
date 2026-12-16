@@ -623,6 +623,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
                 new Reference($ingress['link_unfurl_resolver']),
                 new Reference(SlackUnfurlApiInterface::class),
                 new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                $ingress['async'] ? null : LinkUnfurler::INLINE_RESOLVER_BUDGET,
             ]))->addTag('monolog.logger', ['channel' => 'slack']));
             $unfurler = new Reference(LinkUnfurler::class);
         }
