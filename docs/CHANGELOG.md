@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added)
 - [[1.10.0] - 2026-12-14](#1100---2026-12-14)
   - [Added](#added-1)
@@ -58,6 +59,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-16
+
 ### Added
 
 - Link unfurling (SK-UNFURL), opt-in: with `ingress.link_unfurl_resolver` set to a service implementing
@@ -82,6 +85,8 @@ All notable changes to this project are documented here. The format follows
   Connect channels.
 - Documentation: Slack app manifest additions (`links:read`, `links:write`, `link_shared`, `unfurl_domains`) in USAGE,
   INSTALLATION and CONFIGURATION; SECURITY section "Link unfurling (1.11)".
+
+[1.11.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.11.0
 
 ## [1.10.0] - 2026-12-14
 
@@ -703,5 +708,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.11.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
