@@ -125,10 +125,11 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 - **FR-INSTALL-001** `src/Install/`: "Add to Slack" (OAuth v2, spec 237 FR-003).
 - **FR-CFG-001** `src/Settings/SlackKit*`: runtime settings through the `SlackKitConfigProviderInterface` port (1.10, REQ-RUNTIME-004): `default_locale`, `api.*`, `rate_limit.*`, `channels.cache_ttl` / `max_pages` asked on every use, configuration by default, the `slack_kit` Instance Settings section with `runtime_settings.source: instance_settings`, host alias otherwise; every value clamped by the bundle; env-only settings never read from the database; every setting declared in `SlackKitSettings::SETTINGS` and docs/CONFIGURATION.md.
+- **FR-UNFURL-001** `src/Unfurl/`: link unfurling (1.11, SK-UNFURL), opt-in through `ingress.link_unfurl_resolver` (`SlackLinkUnfurlResolverInterface`): a verified `link_shared` event of an installed workspace becomes one `chat.unfurl` call (`SlackUnfurlApiInterface`, bot token of that workspace) with the cards the host returned (`SlackUnfurlCard`, fields cleaned and escaped, `https:` link and image only; `SlackUnfurlTarget`); no card, no Slack call; any failure of the step is logged without URL or token and dropped, never failing the event; a 429 is remembered per workspace; inline ingress gives the resolver a 0.8 s budget (`LinkUnfurler`, audits ZLM, ZLM-v). Tests: `tests/Unit/Unfurl/LinkUnfurlFlowTest.php`, `tests/Unit/Unfurl/UnfurlPiecesTest.php`.
 
 ## Success criteria
 
-- **SC-001** 100 % of production files mapped: **148/148** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-14, Unreleased 1.10).
+- **SC-001** 100 % of production files mapped: **153/153** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-17, v1.11.0).
 - PHPUnit line coverage 100 % (gate 100 %), PHPStan level 8 with empty `ignoreErrors`, igor clean, Rector clean.
 - The §6.5.9 vectors match Beacon 1.122.1 byte for byte.
 - The demo (FrankenPHP worker, fake Slack) passes the Playwright happy path.
