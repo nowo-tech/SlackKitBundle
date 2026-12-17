@@ -246,20 +246,20 @@ make release-check
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
   - [Using it from a DDD / hexagonal application](docs/USAGE.md#using-it-from-a-ddd--hexagonal-application)
-- [Templates](docs/TEMPLATES.md)
-- [Security](docs/SECURITY.md)
-- [Upgrading](docs/UPGRADING.md)
-- [Changelog](docs/CHANGELOG.md)
-- [Moving an in-app Slack integration onto SlackKit](docs/MIGRATING-FROM-AN-IN-APP-INTEGRATION.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Upgrading](docs/UPGRADING.md)
 - [Release](docs/RELEASE.md)
+- [Security](docs/SECURITY.md)
 - [Engram](docs/ENGRAM.md)
 - [Spec-driven development](docs/SPEC-DRIVEN-DEVELOPMENT.md)
 - [GitHub Spec Kit](docs/SPEC-KIT.md)
 
 ### Additional documentation
 
+- [Templates](docs/TEMPLATES.md)
+- [Moving an in-app Slack integration onto SlackKit](docs/MIGRATING-FROM-AN-IN-APP-INTEGRATION.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [PSR evaluation (REQ-CS-007)](docs/PSR.md)
 - [Demo (FrankenPHP)](docs/DEMO-FRANKENPHP.md)
@@ -275,7 +275,7 @@ make release-check
   build-time refusals, Notifier transport, Messenger middleware) and kernel integration tests (settings section with
   CSRF and *Test connection*, account card end to end with a signed click on the ingress, ingress routes); Playwright
   e2e on the demo.
-- PHP: 100% (2592/2592 lines, 422/422 methods, 105/105 classes; 446 tests, CI run of `0a8ff23`); gate enforced in CI by `composer test-coverage-100`.
+- PHP: 100% (3040/3040 lines, 490/490 methods, 117/117 classes; 554 tests, CI run of `80563aa`); gate enforced in CI by `composer test-coverage-100`.
 - Fakes only: bot token `xoxb-test-not-a-real-token`, team `T00000000`, users `U00000001`…, e-mails `@example.test`.
 - TS/JS: N/A · Python: N/A
 

@@ -1,7 +1,7 @@
 # Code inventory — 001-baseline
 
-**Last audited**: 2026-12-02 (sweep: 2026-11-05 baseline + later sources; `SlackSettingsSectionInstallation`, 1.8.0)
-**Scope**: every production file under `src/` (148 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
+**Last audited**: 2026-12-17 (v1.11.0; sweep: 2026-11-05 baseline + later sources, runtime settings 1.10, link unfurling 1.11)
+**Scope**: every production file under `src/` (153 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
 
 ## Bundle / DI
 
@@ -233,6 +233,16 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | `src/Settings/SlackKitRuntimeSettingsSection.php` | Runtime settings: the `slack_kit` Instance Settings section (opt-in) | FR-CFG-001 |
 | `src/Settings/SlackKitSettings.php` | Runtime settings: declared settings map (type, default, secret, env-only, source) | FR-CFG-001 |
 
+## Link unfurling (1.11, SK-UNFURL)
+
+| Source path | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `src/Unfurl/LinkUnfurler.php` | Link unfurling: `chat.unfurl` step of a verified `link_shared` event: resolver cards, best effort, 429 remembered per workspace, inline resolver budget (1.11, audit ZLM) | FR-UNFURL-001 |
+| `src/Unfurl/SlackLinkUnfurlResolverInterface.php` | Link unfurling: host port `ingress.link_unfurl_resolver`: which links a member may see a preview of (resolve the team + user pair, never the member id alone) | FR-UNFURL-001 |
+| `src/Unfurl/SlackUnfurlApiInterface.php` | Link unfurling: `chat.unfurl` with the bot token of the named installation, implemented by `SlackApiClient` | FR-UNFURL-001 |
+| `src/Unfurl/SlackUnfurlCard.php` | Link unfurling: preview of one link, every field cleaned and mrkdwn-escaped, `https:` link and image only | FR-UNFURL-001 |
+| `src/Unfurl/SlackUnfurlTarget.php` | Link unfurling: where `chat.unfurl` attaches the cards: posted message or `unfurl_id` + `source` | FR-UNFURL-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -253,6 +263,7 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | Translations | 7 | 7 |
 | Sources added after the last baseline review (sweep 2026-11-16) | 41 | 41 |
 | Runtime settings (1.10, REQ-RUNTIME-004) | 6 | 6 |
-| **Total production sources** | **148** | **148** |
+| Link unfurling (1.11, SK-UNFURL) | 5 | 5 |
+| **Total production sources** | **153** | **153** |
 
-Audit command: `git ls-files src | wc -l` → **148** (2026-12-14, Unreleased 1.10); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
+Audit command: `git ls-files src | wc -l` → **153** (2026-12-17, v1.11.0); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
