@@ -75,6 +75,22 @@ final class InstallPiecesTest extends TestCase
         }
     }
 
+    public function testOauthCallSetsItsOwnSafetyOptions(): void
+    {
+        $seen   = [];
+        $client = new SlackOAuthClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$seen): MockResponse {
+            $seen = ['url' => $url, 'redirects' => $options['max_redirects'], 'peer' => $options['verify_peer'], 'host' => $options['verify_host'], 'timeout' => $options['timeout']];
+
+            return new MockResponse('{"ok":false,"error":"invalid_code"}');
+        }, 'https://other.example.test/'), new ApiPolicy(timeout: 3.0));
+        try {
+            $client->exchange(new SlackOAuthExchange(Fake::CLIENT_ID, SlackSecret::clientSecret(Fake::CLIENT_SECRET), 'fake-code', 'https://example.test/cb'));
+            self::fail('Expected a Slack error.');
+        } catch (SlackApiException) {
+        }
+        self::assertSame(['url' => 'https://slack.com/api/oauth.v2.access', 'redirects' => 0, 'peer' => true, 'host' => true, 'timeout' => 3.0], $seen, 'a host base_uri never redirects the call (1.12)');
+    }
+
     public function testGrantParsingKeepsOnlyValidValues(): void
     {
         $client = new SlackOAuthClient(new MockHttpClient(new MockResponse((string) json_encode([

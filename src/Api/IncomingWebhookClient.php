@@ -22,7 +22,8 @@ use function trim;
 final readonly class IncomingWebhookClient implements IncomingWebhookClientInterface
 {
     /**
-     * @param HttpClientInterface $http Symfony HttpClient
+     * @param HttpClientInterface $http logger-free, untraced HttpClient (`nowo_slack_kit.webhook_http_client`, never the
+     *                                  host `http_client` option): the URL is a credential
      * @param ApiPolicy $policy timeouts and caps
      * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
      *                                                       limits of each call come from it instead of `$policy`
@@ -50,6 +51,8 @@ final readonly class IncomingWebhookClient implements IncomingWebhookClientInter
                 'timeout'       => $policy->timeout,
                 'max_duration'  => $policy->maxDuration,
                 'max_redirects' => 0,
+                'verify_peer'   => true,
+                'verify_host'   => true,
                 // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
                 'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
                     if ($downloaded > $cap || $total > $cap) {

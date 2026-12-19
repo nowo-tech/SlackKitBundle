@@ -6,24 +6,25 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added)
-- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
+- [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added-1)
+- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
+  - [Added](#added-2)
   - [Changed](#changed)
 - [[1.9.0] - 2026-12-14](#190---2026-12-14)
-  - [Added](#added-2)
-- [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-3)
+- [[1.8.0] - 2026-12-02](#180---2026-12-02)
+  - [Added](#added-4)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed)
   - [Changed](#changed-1)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
-  - [Added](#added-4)
+  - [Added](#added-5)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
   - [Fixed](#fixed-1)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
-  - [Added](#added-5)
+  - [Added](#added-6)
   - [Changed](#changed-2)
   - [Fixed](#fixed-2)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
@@ -45,19 +46,29 @@ All notable changes to this project are documented here. The format follows
   - [Fixed](#fixed-3)
   - [Changed](#changed-6)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
-  - [Added](#added-6)
+  - [Added](#added-7)
   - [Documentation](#documentation-1)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
-  - [Added](#added-7)
+  - [Added](#added-8)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
   - [Documentation](#documentation-2)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
-  - [Added](#added-8)
+  - [Added](#added-9)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
   - [Interim decisions (aligned with symfony-beacon 1.122.1)](#interim-decisions-aligned-with-symfony-beacon-11221)
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added
+
+- **`http_client`** (Symfony Beacon spec 223 E): optional service id of the HttpClient of the Web API calls
+  (`https://slack.com/api/…`), e.g. a scoped client or one decorated to count outbound calls. Default `null` keeps
+  the framework `http_client`. Incoming webhooks, `response_url` replies and the OAuth exchange always stay on the
+  logger-free `nowo_slack_kit.webhook_http_client` (decorate it to count them). Every call still sets its own URL,
+  `max_redirects: 0`, timeouts, TLS verification and response cap. See [CONFIGURATION](CONFIGURATION.md#http_client).
+- Every outbound call now sets `verify_peer` and `verify_host` to `true` itself, so a client with TLS verification
+  off by default cannot turn it off for Slack calls.
 
 ## [1.11.0] - 2026-12-16
 

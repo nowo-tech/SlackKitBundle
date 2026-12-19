@@ -24,7 +24,7 @@ final class IncomingWebhookClientTest extends TestCase
     {
         $seen = null;
         $http = new MockHttpClient(static function (string $method, string $url, array $options) use (&$seen): MockResponse {
-            $seen = [$url, $options['max_redirects'], $options['body']];
+            $seen = [$url, $options['max_redirects'], $options['body'], $options['verify_peer'], $options['verify_host']];
 
             return new MockResponse('ok');
         });
@@ -33,6 +33,8 @@ final class IncomingWebhookClientTest extends TestCase
         self::assertSame(Fake::WEBHOOK, $seen[0]);
         self::assertSame(0, $seen[1]);
         self::assertStringContainsString('"text":"hi"', (string) $seen[2]);
+        self::assertTrue($seen[3], 'TLS verification is set on every call (1.12)');
+        self::assertTrue($seen[4]);
     }
 
     public function testImplementsInterface(): void

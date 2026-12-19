@@ -79,6 +79,8 @@ final class SlackApiClientTest extends TestCase
             self::assertStringStartsWith('https://slack.com/api/', $call['url']);
             self::assertContains('Authorization: Bearer ' . Fake::TOKEN, $call['options']['headers']);
             self::assertSame(0, $call['options']['max_redirects']);
+            self::assertTrue($call['options']['verify_peer']);
+            self::assertTrue($call['options']['verify_host']);
             self::assertStringNotContainsString(Fake::TOKEN, $call['url'] . ($call['options']['body'] ?? ''));
         }
         self::assertSame('', $calls[0]['options']['body']);
