@@ -61,6 +61,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Logs:** every logged exception class (event, action and unfurl handler failures, the instance-settings read
+  warning and the redacted transport message) is cut at the first NUL byte, so an anonymous exception class no longer
+  writes the path of its defining file.
+
 ### Changed
 
 - **Docs:** the CONFIGURATION rule on the framework client now says that the profiler (debug) shows the

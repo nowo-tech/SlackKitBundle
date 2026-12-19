@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Api;
 
 use Nowo\SlackKitBundle\Security\SecretRedactor;
+use Nowo\SlackKitBundle\Support\ExceptionClass;
 use RuntimeException;
 use Throwable;
 
@@ -20,6 +21,6 @@ final class RedactedTransportException extends RuntimeException
      */
     public static function from(Throwable $failure): self
     {
-        return new self($failure::class . ': ' . SecretRedactor::redact($failure->getMessage()));
+        return new self(ExceptionClass::of($failure) . ': ' . SecretRedactor::redact($failure->getMessage()));
     }
 }

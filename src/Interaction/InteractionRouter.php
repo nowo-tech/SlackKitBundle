@@ -15,6 +15,7 @@ use Nowo\SlackKitBundle\Linking\ClickLinkerInterface;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Security\SlackSecret;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
+use Nowo\SlackKitBundle\Support\ExceptionClass;
 use Psr\Container\ContainerInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
@@ -172,7 +173,7 @@ final readonly class InteractionRouter
             }
             $reply = $handler->handle($interaction);
         } catch (Throwable $e) {
-            $this->logger->error('Slack action handler failed.', ['action_id' => $interaction->actionId, 'exception' => $e::class]);
+            $this->logger->error('Slack action handler failed.', ['action_id' => $interaction->actionId, 'exception' => ExceptionClass::of($e)]);
             $reply = new SlackInteractionReply(Response::HTTP_INTERNAL_SERVER_ERROR, 'Error', $this->message('interaction.error', $interaction->actor?->locale));
         }
 

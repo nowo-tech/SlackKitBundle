@@ -9,6 +9,7 @@ use Nowo\SlackKitBundle\Api\SlackRateLimitedException;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
+use Nowo\SlackKitBundle\Support\ExceptionClass;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Throwable;
@@ -81,7 +82,7 @@ final readonly class LinkUnfurler
         } catch (SlackApiException $e) {
             $this->logger->warning('Slack link unfurl refused.', ['installation' => $installation->key(), 'reason' => $e->errorCode]);
         } catch (Throwable $e) {
-            $this->logger->error('Slack link unfurl failed.', ['installation' => $installation->key(), 'reason' => 'unfurl', 'exception' => $e::class]);
+            $this->logger->error('Slack link unfurl failed.', ['installation' => $installation->key(), 'reason' => 'unfurl', 'exception' => ExceptionClass::of($e)]);
         }
     }
 
