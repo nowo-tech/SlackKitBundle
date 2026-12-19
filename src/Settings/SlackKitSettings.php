@@ -68,6 +68,7 @@ final class SlackKitSettings
 
         // Env-only (rule 6): wiring and existence switches.
         'runtime_settings.source'              => ['type' => 'string', 'default' => 'config', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'runtime_settings.source', 'env' => null],
+        'http_client'                          => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'http_client', 'env' => null],
         'default_app'                          => ['type' => 'string', 'default' => 'default', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'default_app', 'env' => null],
         'apps.<name>.client_id'                => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'apps.<name>.client_id', 'env' => null],
         'credentials.store'                    => ['type' => 'string', 'default' => 'instance_settings', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'credentials.store', 'env' => null],

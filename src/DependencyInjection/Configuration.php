@@ -10,6 +10,7 @@ use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
 use function is_string;
+use function ltrim;
 use function preg_match;
 use function trim;
 
@@ -42,6 +43,11 @@ final class Configuration implements ConfigurationInterface
                             ->defaultValue('config')
                         ->end()
                     ->end()
+                ->end()
+                ->scalarNode('http_client')
+                    ->defaultNull()
+                    ->info('1.12: service id of the HttpClient every outbound Slack call uses (Web API, incoming webhooks, response_url, OAuth). null = the bundle clients (framework http_client for the Web API, a logger-free client for webhooks, response_url and OAuth). The bundle still sets its own URL, max_redirects 0, timeouts, TLS verification and response cap on every call. The client must not log Authorization headers, URLs or bodies, and must not use retry_failed. Compile-time only.')
+                    ->validate()->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || trim(ltrim($v, '@')) === ''))->thenInvalid('http_client must be null or a service id.')->end()
                 ->end()
                 ->arrayNode('api')
                     ->addDefaultsIfNotSet()

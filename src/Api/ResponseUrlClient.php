@@ -57,6 +57,8 @@ final readonly class ResponseUrlClient implements ResponseUrlClientInterface
                 'timeout'       => $policy->timeout,
                 'max_duration'  => $policy->maxDuration,
                 'max_redirects' => 0,
+                'verify_peer'   => true,
+                'verify_host'   => true,
                 // @igor-ignore - Per-request HttpClient option; captures only the immutable byte cap, no request state.
                 'on_progress' => static function (int $downloaded, int $total) use ($cap): void {
                     if ($downloaded > $cap || $total > $cap) {

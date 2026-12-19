@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.12.0](#to-1120)
 - [To 1.11.0](#to-1110)
 - [To 1.10.0](#to-1100)
   - [To 1.10.0 (REQ-RUNTIME-004)](#to-1100-req-runtime-004)
@@ -33,6 +34,19 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.12.0
+
+From **1.11.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No breaking change and nothing to do. To send the Slack calls through your own HttpClient (a scoped client, or one
+decorated to count outbound calls), set `nowo_slack_kit.http_client` to its service id; read the rules in
+[CONFIGURATION.md](CONFIGURATION.md#http_client) first (no secrets in its logs, no `retry_failed`). Every call now
+also sets `verify_peer` / `verify_host: true` itself.
 
 ## To 1.11.0
 

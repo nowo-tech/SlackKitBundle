@@ -285,6 +285,43 @@ final class ExtensionTest extends TestCase
         self::assertTrue($container->getDefinition(IncomingWebhookClient::class)->isPublic(), 'the class id keeps working');
     }
 
+    public function testHttpClientDefaultKeepsTheBundleClients(): void
+    {
+        $container = $this->load([]);
+        self::assertSame('http_client', (string) $container->getDefinition(SlackApiClient::class)->getArgument(0));
+        self::assertTrue($container->hasDefinition(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
+        self::assertFalse($container->hasAlias(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
+    }
+
+    public function testHttpClientServiceIdReplacesBothClients(): void
+    {
+        $container = $this->load(['http_client' => '@app.slack_http_client']);
+        self::assertSame('app.slack_http_client', (string) $container->getDefinition(SlackApiClient::class)->getArgument(0));
+        self::assertFalse($container->hasDefinition(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT), 'no internal client is built');
+        self::assertSame('app.slack_http_client', (string) $container->getAlias(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
+        self::assertSame(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT, (string) $container->getDefinition(IncomingWebhookClient::class)->getArgument(0));
+        self::assertSame(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT, (string) $container->getDefinition(ResponseUrlClient::class)->getArgument(0));
+    }
+
+    #[DataProvider('invalidHttpClients')]
+    public function testHttpClientMustBeAServiceId(mixed $value): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('http_client must be null or a service id.');
+        $this->load(['http_client' => $value]);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function invalidHttpClients(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'only @' => ['@'];
+        yield 'blank' => ['  '];
+        yield 'not a string' => [3];
+    }
+
     public function testHardenedWiring(): void
     {
         $container = $this->load(['rate_limit' => ['max_attempts' => 5], 'ingress' => ['resolver_actors' => true], 'interactions' => ['legacy_until' => '2026-12-05T00:00:00+00:00']]);

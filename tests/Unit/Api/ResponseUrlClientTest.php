@@ -27,7 +27,7 @@ final class ResponseUrlClientTest extends TestCase
     {
         $calls  = [];
         $client = new ResponseUrlClient(new MockHttpClient(static function (string $method, string $url, array $options) use (&$calls): MockResponse {
-            $calls[] = ['url' => $url, 'body' => json_decode((string) $options['body'], true), 'redirects' => $options['max_redirects']];
+            $calls[] = ['url' => $url, 'body' => json_decode((string) $options['body'], true), 'redirects' => $options['max_redirects'], 'tls' => $options['verify_peer'] === true && $options['verify_host'] === true];
 
             return new MockResponse('{"ok":true}', ['http_code' => 200]);
         }), new ApiPolicy());
@@ -39,6 +39,7 @@ final class ResponseUrlClientTest extends TestCase
 
         self::assertSame(Fake::RESPONSE_URL, $calls[0]['url']);
         self::assertSame(0, $calls[0]['redirects']);
+        self::assertTrue($calls[0]['tls'], 'TLS verification is set on every call (1.12)');
         self::assertSame('ephemeral', $calls[0]['body']['response_type']);
         self::assertFalse($calls[0]['body']['replace_original']);
         self::assertArrayNotHasKey('unfurl_links', $calls[0]['body']);
