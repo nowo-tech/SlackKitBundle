@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added)
 - [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added-1)
@@ -60,6 +61,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-19
+
 ### Added
 
 - **`http_client`** (Symfony Beacon spec 223 E): optional service id of the HttpClient of the Web API calls
@@ -69,6 +72,8 @@ All notable changes to this project are documented here. The format follows
   `max_redirects: 0`, timeouts, TLS verification and response cap. See [CONFIGURATION](CONFIGURATION.md#http_client).
 - Every outbound call now sets `verify_peer` and `verify_host` to `true` itself, so a client with TLS verification
   off by default cannot turn it off for Slack calls.
+
+[1.12.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.12.0
 
 ## [1.11.0] - 2026-12-16
 
@@ -719,5 +724,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.12.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
