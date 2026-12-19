@@ -43,7 +43,7 @@ nowo_slack_kit:
     runtime_settings:
         source: config                # config | instance_settings (1.10, REQ-RUNTIME-004; env-only)
 
-    http_client: null                 # 1.12: service id of the HttpClient of every outbound Slack call; null = the bundle clients (see "http_client")
+    http_client: null                 # 1.12: service id of the HttpClient of the Web API calls only; null = framework http_client (see "http_client")
 
     api:
         timeout: 5.0                  # idle timeout, 1..30 s (REQ-RUNTIME-001)
@@ -148,42 +148,70 @@ Keep both below PHP's `max_execution_time` and the web server's write timeout (s
 
 ## http_client
 
-Since 1.12. By default the Web API calls use the framework `http_client` service and the incoming webhooks,
-`response_url` replies and the OAuth exchange use a logger-free client the bundle builds itself (the webhook URL, the
-`response_url` and the OAuth answer are credentials). Set `http_client` to a service id (with or without `@`) and every
-one of those calls goes through that client instead, for example a scoped client or one decorated to count outbound
-calls:
+Since 1.12. Service id (with or without `@`) of the HttpClient of the **Web API calls only**
+(`https://slack.com/api/…`, bot token in the `Authorization` header), for example a scoped client or one decorated
+to count outbound calls. `null` (default) = the framework `http_client`, as before.
 
 ```yaml
 framework:
     http_client:
         scoped_clients:
-            slack.http_client:
-                scope: '^https://(slack\.com|hooks\.slack\.com)/'
+            slack.api_client:
+                base_uri: 'https://slack.com/api/'   # the bundle always calls absolute URLs; the scope only matches them
 
 nowo_slack_kit:
-    http_client: slack.http_client
+    http_client: slack.api_client
 ```
 
-The host client cannot loosen the call safety: every request still sets its own fixed or validated URL (the
-constant `https://slack.com/api/` base, webhook URLs that match `https://hooks.slack.com/services/…`, `response_url`s
-that match `https://hooks.slack.com/actions/…`), `max_redirects: 0`, the `api.timeout` / `api.max_duration` above,
-`verify_peer` / `verify_host: true` and the response cap enforced while downloading. The value is read when the
-container is built (env-only).
+Incoming webhooks, `response_url` replies and the OAuth exchange **never** use it: the webhook URL and the
+`response_url` are bearer credentials (the framework transport logger writes the request URL at `info` level, in
+production too) and the OAuth request carries the client secret and the code (traced by the profiler in debug).
+They always go through the logger-free, untraced `nowo_slack_kit.webhook_http_client`. To count them, decorate that
+service with a wrapper that records the method, host, status and duration only, never the URL path or a body:
+
+```php
+use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
+use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
+use Symfony\Component\HttpClient\DecoratorTrait;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+
+#[AsDecorator('nowo_slack_kit.webhook_http_client')]
+final class CountingSlackWebhookClient implements HttpClientInterface
+{
+    use DecoratorTrait;
+
+    public function __construct(#[AutowireDecorated] HttpClientInterface $client, private readonly OutboundCounter $counter)
+    {
+        $this->client = $client;
+    }
+
+    public function request(string $method, string $url, array $options = []): ResponseInterface
+    {
+        $this->counter->increment((string) parse_url($url, PHP_URL_HOST)); // host only: the path is the secret
+
+        return $this->client->request($method, $url, $options);
+    }
+}
+```
+
+The host client cannot loosen the Web API calls: every request still sets the constant `https://slack.com/api/`
+URL, `max_redirects: 0`, the `api.timeout` / `api.max_duration` above, `verify_peer` / `verify_host: true` and the
+response cap enforced while downloading. Everything else the client adds by default does reach `slack.com`:
+**default headers** (`headers`, `auth_bearer`, `auth_basic`), a `proxy`, `bindto`, a `base_uri` (ignored, the URLs are
+absolute). Do not give it headers or credentials meant for another service. The value is read when the container is
+built (env-only).
 
 Rules for the client you pass:
 
-- **No secrets in logs or traces.** The Web API calls carry `Authorization: Bearer xoxb-…`, the webhook and
-  `response_url` URLs are bearer credentials and the OAuth answer holds the bot token. A decorator or logger on that
-  client must never record the `Authorization` header, the request URL path and query of `hooks.slack.com`, or any
-  request or response body. Record the host, method, status and duration only.
-- **No `retry_failed`.** Posting a message, a webhook or a `response_url` reply is not idempotent: a retried call
-  can post twice. Rate limits are already handled by the bundle (`SlackRateLimitedException`, the Messenger
-  middleware).
-- **Not the framework `http_client` for everything.** Pointing it at `http_client` (or a scoped client of it) puts
-  every call, including the webhook and OAuth ones, in the profiler and the HttpClient logger in `kernel.debug`; in
-  production that is the framework logger. Keep the default, or use a dedicated client without a logger, unless the
-  decorator above strips the secrets.
+- **No secrets in logs or traces.** A decorator or logger on that client must never record the `Authorization`
+  header or a request / response body (message texts and `users.info` profiles are personal data). Record
+  the method, the Web API method (path), status and duration only.
+- **No `retry_failed`.** `chat.postMessage` and the other writes are not idempotent: a retried call can post twice.
+  Rate limits are already handled by the bundle (`SlackRateLimitedException`, the Messenger middleware).
+- **The framework `http_client` brings in the profiler.** Pointing it at `http_client` (or a scoped client of it),
+  like the default, puts every Web API call, with its `Authorization` header, in the profiler and the HttpClient
+  logger in `kernel.debug`. Never enable the profiler in production.
 
 ## apps and default_app
 
@@ -600,7 +628,7 @@ encrypted, or the host's `SlackInstallationStoreInterface`).
 | Key | Type | Default | Secret | Why env-only |
 | --- | --- | --- | --- | --- |
 | `runtime_settings.source` | `config` \| `instance_settings` | `config` | no | selects the provider (wiring) |
-| `http_client` | service id | null | no | wiring of the outbound HTTP client (1.12) |
+| `http_client` | service id | null | no | wiring of the Web API HTTP client (1.12) |
 | `default_app`, `apps.<name>.client_id` | string | `default`, null | no | app identity and wiring |
 | `apps.<name>.app_id` | string | null | no | security: every request's `api_app_id` must match |
 | `apps.<name>.client_secret` (`SLACK_CLIENT_SECRET`) | string | null | yes | OAuth credential of "Add to Slack", `%env()%` only (see owner note in SECURITY.md) |

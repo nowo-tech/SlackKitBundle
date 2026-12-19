@@ -43,10 +43,12 @@ From **1.11.0**:
 composer update nowo-tech/slack-kit-bundle
 ```
 
-No breaking change and nothing to do. To send the Slack calls through your own HttpClient (a scoped client, or one
-decorated to count outbound calls), set `nowo_slack_kit.http_client` to its service id; read the rules in
-[CONFIGURATION.md](CONFIGURATION.md#http_client) first (no secrets in its logs, no `retry_failed`). Every call now
-also sets `verify_peer` / `verify_host: true` itself.
+No breaking change and nothing to do. To send the Web API calls through your own HttpClient (a scoped client, or
+one decorated to count outbound calls), set `nowo_slack_kit.http_client` to its service id; read the rules in
+[CONFIGURATION.md](CONFIGURATION.md#http_client) first (no secrets in its logs, no `retry_failed`, its default
+headers reach `slack.com`). Incoming webhooks, `response_url` replies and OAuth keep the logger-free
+`nowo_slack_kit.webhook_http_client`: decorate that service to count them. Every call now also sets
+`verify_peer` / `verify_host: true` itself.
 
 ## To 1.11.0
 

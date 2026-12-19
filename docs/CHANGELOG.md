@@ -62,10 +62,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **`http_client`** (Symfony Beacon spec 223 E): optional service id of the HttpClient every outbound Slack call
-  uses (Web API, incoming webhooks, `response_url` replies, OAuth exchange), e.g. a scoped client or one decorated to
-  count outbound calls. Default `null` keeps the 1.11 clients. Every call still sets its own URL, `max_redirects: 0`,
-  timeouts, TLS verification and response cap. See [CONFIGURATION](CONFIGURATION.md#http_client).
+- **`http_client`** (Symfony Beacon spec 223 E): optional service id of the HttpClient of the Web API calls
+  (`https://slack.com/api/…`), e.g. a scoped client or one decorated to count outbound calls. Default `null` keeps
+  the framework `http_client`. Incoming webhooks, `response_url` replies and the OAuth exchange always stay on the
+  logger-free `nowo_slack_kit.webhook_http_client` (decorate it to count them). Every call still sets its own URL,
+  `max_redirects: 0`, timeouts, TLS verification and response cap. See [CONFIGURATION](CONFIGURATION.md#http_client).
 - Every outbound call now sets `verify_peer` and `verify_host` to `true` itself, so a client with TLS verification
   off by default cannot turn it off for Slack calls.
 

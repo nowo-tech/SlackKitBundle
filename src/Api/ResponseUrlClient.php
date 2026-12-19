@@ -29,7 +29,8 @@ use const JSON_THROW_ON_ERROR;
 final readonly class ResponseUrlClient implements ResponseUrlClientInterface
 {
     /**
-     * @param HttpClientInterface $http Symfony HttpClient (no logger, not traced)
+     * @param HttpClientInterface $http logger-free, untraced HttpClient (`nowo_slack_kit.webhook_http_client`, never the
+     *                                  host `http_client` option)
      * @param ApiPolicy $policy timeouts and caps
      * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
      *                                                       limits of each call come from it instead of `$policy`

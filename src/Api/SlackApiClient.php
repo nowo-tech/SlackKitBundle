@@ -65,7 +65,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     public const UNFURL_MAX_DURATION = 2.0;
 
     /**
-     * @param HttpClientInterface $http Symfony HttpClient (a MockHttpClient in tests and the demo)
+     * @param HttpClientInterface $http Symfony HttpClient: `nowo_slack_kit.http_client` or the framework `http_client`
+     *                                  (a MockHttpClient in tests and the demo)
      * @param SlackInstallationStoreInterface $store installation store
      * @param ApiPolicy $policy timeouts and caps
      * @param ClientMemory $memory remembered rate limits and unhealthy reports

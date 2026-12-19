@@ -46,7 +46,7 @@ final class Configuration implements ConfigurationInterface
                 ->end()
                 ->scalarNode('http_client')
                     ->defaultNull()
-                    ->info('1.12: service id of the HttpClient every outbound Slack call uses (Web API, incoming webhooks, response_url, OAuth). null = the bundle clients (framework http_client for the Web API, a logger-free client for webhooks, response_url and OAuth). The bundle still sets its own URL, max_redirects 0, timeouts, TLS verification and response cap on every call. The client must not log Authorization headers, URLs or bodies, and must not use retry_failed. Compile-time only.')
+                    ->info('1.12: service id of the HttpClient of the Slack Web API calls (https://slack.com/api/, bot token in the Authorization header). null = the framework http_client. Incoming webhooks, response_url replies and the OAuth exchange always use the logger-free nowo_slack_kit.webhook_http_client (their URL or body is a secret). The bundle still sets its own URL, max_redirects 0, timeouts, TLS verification and response cap on every call. The client must not log the Authorization header or bodies, and must not use retry_failed. Compile-time only.')
                     ->validate()->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || trim(ltrim($v, '@')) === ''))->thenInvalid('http_client must be null or a service id.')->end()
                 ->end()
                 ->arrayNode('api')

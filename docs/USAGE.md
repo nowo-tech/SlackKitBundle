@@ -103,7 +103,10 @@ $webhooks->post(SlackSecret::webhookUrl($destination->webhookUrl()), $message);
 Only `https://hooks.slack.com/services/…` URLs are accepted (exact host, path pattern, no redirects). Keep the URL
 encrypted at rest: anyone holding it can post to the channel. The client uses its own HttpClient
 (`nowo_slack_kit.webhook_http_client`) with no logger and no profiler tracing, so the URL never reaches the
-`http_client` log or the profiler, and a transport error never carries it.
+`http_client` log or the profiler, and a transport error never carries it. The `http_client` option (1.12) only
+changes the client of the Web API calls; webhooks always keep this one (to count them, decorate
+`nowo_slack_kit.webhook_http_client` and record the host only, see
+[CONFIGURATION.md](CONFIGURATION.md#http_client)).
 
 ### Threads and message `ts`
 

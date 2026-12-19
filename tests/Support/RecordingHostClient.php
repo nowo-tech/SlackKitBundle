@@ -8,12 +8,19 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * Response factory of the host HttpClient of the functional `http_client` test (1.12): records the URL and the
- * safety options of every call and answers `ok`.
+ * safety options of every call and answers like the fake Slack API.
  */
 final class RecordingHostClient
 {
     /** @var list<array{url: string, max_redirects: mixed, verify_peer: mixed, verify_host: mixed, timeout: mixed, max_duration: mixed}> */
     public array $calls = [];
+
+    private FakeSlackApi $api;
+
+    public function __construct()
+    {
+        $this->api = new FakeSlackApi();
+    }
 
     /**
      * @param array<string, mixed> $options
@@ -29,6 +36,6 @@ final class RecordingHostClient
             'max_duration'  => $options['max_duration'] ?? null,
         ];
 
-        return new MockResponse('ok', ['http_code' => 200]);
+        return ($this->api)($method, $url, $options);
     }
 }

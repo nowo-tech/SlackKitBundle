@@ -459,8 +459,9 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $config['rate_limit']['max_retry_after'],
         ]));
         $container->setDefinition(ClientMemory::class, new Definition(ClientMemory::class, [new Reference('cache.app')]));
-        // 1.12 (spec 223 E): a host client (e.g. a scoped or decorated one) replaces both bundle clients. Every call
-        // still sets its own URL, max_redirects 0, timeouts, TLS verification and response cap.
+        // 1.12 (spec 223 E): a host client (e.g. a scoped or decorated one) for the Web API calls only (the bot token
+        // travels in a header). Every call still sets its own URL, max_redirects 0, timeouts, TLS verification and
+        // response cap. Webhooks, response_url and OAuth always stay on the logger-free client below (audit ZNB-M1).
         /** @var string|null $hostClient */
         $hostClient = $config['http_client'];
         $hostClient = $hostClient !== null ? ltrim($hostClient, '@') : null;
@@ -480,11 +481,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->setAlias(SlackChannelListerInterface::class, SlackApiClient::class)->setPublic(true);
         $container->setAlias(SlackUnfurlApiInterface::class, SlackApiClient::class)->setPublic(true);
         // Audit FS-L2: the webhook URL is a bearer secret; its client has no logger and is not traced by the profiler.
-        if ($hostClient !== null) {
-            $container->setAlias(self::WEBHOOK_HTTP_CLIENT, $hostClient);
-        } else {
-            $container->setDefinition(self::WEBHOOK_HTTP_CLIENT, (new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create']));
-        }
+        $container->setDefinition(self::WEBHOOK_HTTP_CLIENT, (new Definition(HttpClientInterface::class))->setFactory([HttpClient::class, 'create']));
         $container->setDefinition(IncomingWebhookClient::class, (new Definition(IncomingWebhookClient::class, [
             new Reference(self::WEBHOOK_HTTP_CLIENT),
             new Reference(ApiPolicy::class),

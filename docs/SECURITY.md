@@ -131,9 +131,14 @@ body, header or signature.
   clients use it for the `previous` of `transport_error` (`RedactedTransportException`: the HttpClient exception's
   class and redacted message, no further chain), so an incoming-webhook URL or a token in a vendor message never
   reaches logs, the Messenger failure transport or error pages.
-- Incoming-webhook posts use their own HttpClient (`nowo_slack_kit.webhook_http_client`, `HttpClient::create()`):
-  no logger (Symfony's `http_client` logger would write `Request: "POST <webhook URL>"`) and not traced by the
-  profiler.
+- Incoming-webhook posts, `response_url` replies and the OAuth exchange use their own HttpClient
+  (`nowo_slack_kit.webhook_http_client`, `HttpClient::create()`): no logger (Symfony's `http_client` logger would
+  write `Request: "POST <webhook URL>"`) and not traced by the profiler. The `http_client` option (1.12) never
+  replaces it; it only selects the client of the Web API calls (bot token in the `Authorization` header). A host
+  that counts webhook calls decorates `nowo_slack_kit.webhook_http_client` and records the host, never the URL path.
+- The client of the Web API calls (`http_client`, default the framework one) cannot loosen the per-call options
+  (constant URL, no redirects, timeouts, TLS verification, response cap), but its default headers, credentials and
+  proxy do reach `slack.com`; it must not log the `Authorization` header or bodies, nor use `retry_failed`.
 - **Dev profiler:** the HttpClient panel and its "copy as cURL" export show the raw `Authorization: Bearer xoxb-…`
   header of Web API calls. That is dev-only tooling; never enable the profiler (or `framework.http_client` tracing)
   in production. Webhook calls are not traced.

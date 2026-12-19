@@ -293,12 +293,13 @@ final class ExtensionTest extends TestCase
         self::assertFalse($container->hasAlias(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
     }
 
-    public function testHttpClientServiceIdReplacesBothClients(): void
+    public function testHttpClientServiceIdIsUsedForTheWebApiOnly(): void
     {
         $container = $this->load(['http_client' => '@app.slack_http_client']);
         self::assertSame('app.slack_http_client', (string) $container->getDefinition(SlackApiClient::class)->getArgument(0));
-        self::assertFalse($container->hasDefinition(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT), 'no internal client is built');
-        self::assertSame('app.slack_http_client', (string) $container->getAlias(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
+        $webhook = $container->getDefinition(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT);
+        self::assertSame([HttpClient::class, 'create'], $webhook->getFactory(), 'webhooks, response_url and OAuth keep the logger-free client (ZNB-M1)');
+        self::assertFalse($container->hasAlias(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT));
         self::assertSame(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT, (string) $container->getDefinition(IncomingWebhookClient::class)->getArgument(0));
         self::assertSame(NowoSlackKitExtension::WEBHOOK_HTTP_CLIENT, (string) $container->getDefinition(ResponseUrlClient::class)->getArgument(0));
     }
