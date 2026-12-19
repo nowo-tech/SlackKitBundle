@@ -15,6 +15,7 @@ use Nowo\SlackKitBundle\Id\SlackEnterpriseId;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Interaction\InteractionRouter;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Support\ExceptionClass;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
@@ -232,7 +233,7 @@ final readonly class IngressController
                 // not wrap the store's exists() check, so a raw store exception can come out too.
                 $this->logger->error('Slack event claim could not be released.', ['app' => $appName, 'reason' => 'replay_store', 'exception' => ($released->getPrevious() ?? $released)::class]);
             }
-            $this->logger->error('Slack event handling failed.', ['app' => $appName, 'reason' => 'handler', 'exception' => $e::class]);
+            $this->logger->error('Slack event handling failed.', ['app' => $appName, 'reason' => 'handler', 'exception' => ExceptionClass::of($e)]);
 
             return $this->text('Event handling failed', Response::HTTP_INTERNAL_SERVER_ERROR);
         }

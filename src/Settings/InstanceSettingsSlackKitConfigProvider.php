@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Settings;
 
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
+use Nowo\SlackKitBundle\Support\ExceptionClass;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -61,7 +62,7 @@ final readonly class InstanceSettingsSlackKitConfigProvider implements SlackKitC
             );
         } catch (Throwable $e) {
             // The exception class only: a store error message is not needed and could quote a value.
-            $this->logger?->warning('Slack Kit settings could not be read from the instance settings ({exception_class}); using the bundle configuration.', ['exception_class' => $e::class]);
+            $this->logger?->warning('Slack Kit settings could not be read from the instance settings ({exception_class}); using the bundle configuration.', ['exception_class' => ExceptionClass::of($e)]);
 
             return $fallback;
         }
