@@ -61,6 +61,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Docs:** the CONFIGURATION rule on the framework client now says that the profiler (debug) shows the
+  `Authorization` header and that the HttpClient logger writes the method and URL, never a header, at `info` level in
+  production too. The counting-decorator text notes that the decorator also sees the OAuth exchange and must never
+  record `$options`.
+
 ## [1.12.0] - 2026-12-19
 
 ### Added

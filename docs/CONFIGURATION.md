@@ -167,7 +167,7 @@ Incoming webhooks, `response_url` replies and the OAuth exchange **never** use i
 `response_url` are bearer credentials (the framework transport logger writes the request URL at `info` level, in
 production too) and the OAuth request carries the client secret and the code (traced by the profiler in debug).
 They always go through the logger-free, untraced `nowo_slack_kit.webhook_http_client`. To count them, decorate that
-service with a wrapper that records the method, host, status and duration only, never the URL path or a body:
+service with a wrapper that records the method, host, status and duration only, never the URL path or a body. It also sees the OAuth exchange; never record `$options`:
 
 ```php
 use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
@@ -210,8 +210,9 @@ Rules for the client you pass:
 - **No `retry_failed`.** `chat.postMessage` and the other writes are not idempotent: a retried call can post twice.
   Rate limits are already handled by the bundle (`SlackRateLimitedException`, the Messenger middleware).
 - **The framework `http_client` brings in the profiler.** Pointing it at `http_client` (or a scoped client of it),
-  like the default, puts every Web API call, with its `Authorization` header, in the profiler and the HttpClient
-  logger in `kernel.debug`. Never enable the profiler in production.
+  like the default, puts every Web API call in the profiler and the HttpClient logger. The profiler (debug) shows the
+  `Authorization` header; the logger writes the method and URL at `info` level, in production too, and never a header.
+  Never enable the profiler in production.
 
 ## apps and default_app
 
