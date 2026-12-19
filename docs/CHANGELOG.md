@@ -6,46 +6,49 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.12.1] - 2026-12-19](#1121---2026-12-19)
+  - [Fixed](#fixed)
+  - [Changed](#changed)
 - [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added)
 - [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added-1)
 - [[1.10.0] - 2026-12-14](#1100---2026-12-14)
   - [Added](#added-2)
-  - [Changed](#changed)
+  - [Changed](#changed-1)
 - [[1.9.0] - 2026-12-14](#190---2026-12-14)
   - [Added](#added-3)
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-4)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
-  - [Fixed](#fixed)
-  - [Changed](#changed-1)
+  - [Fixed](#fixed-1)
+  - [Changed](#changed-2)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-5)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-6)
-  - [Changed](#changed-2)
-  - [Fixed](#fixed-2)
+  - [Changed](#changed-3)
+  - [Fixed](#fixed-3)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation)
 - [[1.5.0] - 2026-11-17](#150---2026-11-17)
-  - [Changed](#changed-3)
+  - [Changed](#changed-4)
   - [Demo](#demo)
 - [[1.4.0] - 2026-11-15](#140---2026-11-15)
   - [Added (spec 237, T000b: identities per workspace, link from a click)](#added-spec-237-t000b-identities-per-workspace-link-from-a-click)
-  - [Changed](#changed-4)
+  - [Changed](#changed-5)
   - [Security](#security)
 - [[1.3.0] - 2026-11-14](#130---2026-11-14)
   - [Added (spec 237, T000a: several workspaces)](#added-spec-237-t000a-several-workspaces)
   - [Added (spec 237, T000c: message updates)](#added-spec-237-t000c-message-updates)
-  - [Changed](#changed-5)
+  - [Changed](#changed-6)
   - [Security](#security-1)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-3)
-  - [Changed](#changed-6)
+  - [Fixed](#fixed-4)
+  - [Changed](#changed-7)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-7)
   - [Documentation](#documentation-1)
@@ -61,6 +64,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-19
+
 ### Fixed
 
 - **Logs:** every logged exception class (event, action and unfurl handler failures, the instance-settings read
@@ -73,6 +78,8 @@ All notable changes to this project are documented here. The format follows
   `Authorization` header and that the HttpClient logger writes the method and URL, never a header, at `info` level in
   production too. The counting-decorator text notes that the decorator also sees the OAuth exchange and must never
   record `$options`.
+
+[1.12.1]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.12.1
 
 ## [1.12.0] - 2026-12-19
 
@@ -737,5 +744,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.12.1...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
