@@ -39,6 +39,7 @@
     "require": {
         "php": ">=8.2 <8.7",
         "ext-json": "*",
+        "nowo-tech/credential-health-contract": "^0.1",
         "nowo-tech/form-kit-bundle": "^2.17",
         "nowo-tech/ui-kit-bundle": "^2.27",
         "psr/cache": "^2.0 || ^3.0",
@@ -67,6 +68,7 @@
     },
     "require-dev": {
         "doctrine/dbal": "^3.8 || ^4.0",
+        "doctrine/orm": "^3.3",
         "friendsofphp/php-cs-fixer": "^3.0",
         "igor-php/igor-php": "^0.10.1 || ^0.11.0 || ^0.12.0 || ^0.13.0",
         "nowo-tech/instance-settings-bundle": "^1.25",
@@ -90,9 +92,11 @@
         "symfony/yaml": "^7.4 || ^8.0"
     },
     "conflict": {
+        "doctrine/dbal": "<3.8",
         "nowo-tech/instance-settings-bundle": "<1.25"
     },
     "suggest": {
+        "doctrine/dbal": "^3.8 || ^4.0 — persist the outcome of the Slack calls per credential for the credential health report (health.enabled, on by default; without a DBAL connection the report carries the configuration state only)",
         "nowo-tech/instance-settings-bundle": "Store the bot token and signing secret as encrypted instance settings and get the Slack settings section with Test connection (credentials.store: instance_settings)",
         "symfony/flex": "For automatic recipe installation",
         "symfony/messenger": "Handle Events API callbacks in a worker (ingress.async: true) and retry rate-limited handlers after Retry-After (messenger.retry_on_rate_limit)",

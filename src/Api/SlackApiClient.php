@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Api;
 
+use DateTimeImmutable;
 use JsonException;
 use Nowo\SlackKitBundle\Credentials\SlackInstallation;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Event\SlackInstallationUnhealthyEvent;
+use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
 use Nowo\SlackKitBundle\Id\SlackChannelId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
@@ -76,6 +78,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
      * @param string $userAgent `User-Agent` header
      * @param SlackKitConfigProviderInterface|null $settings runtime settings (1.10, REQ-RUNTIME-004): when set, the
      *                                                       limits of each call come from it instead of `$policy`
+     * @param CredentialHealthRecorder|null $health credential health recorder (1.14, `health.enabled`): the outcome of
+     *                                              each call that used a bot token, for the credential health report
      */
     public function __construct(
         private HttpClientInterface $http,
@@ -87,6 +91,7 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         private LoggerInterface $logger = new NullLogger(),
         private string $userAgent = self::USER_AGENT,
         private ?SlackKitConfigProviderInterface $settings = null,
+        private ?CredentialHealthRecorder $health = null,
     ) {
     }
 
@@ -256,7 +261,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     private function call(SlackInstallationKey $key, string $method, array $arguments, ?SlackInstallation $installation = null, float $durationCap = PHP_FLOAT_MAX): array
     {
         $installation ??= $this->installation($key);
-        $now = $this->clock->now()->getTimestamp();
+        $startedAt = DateTimeImmutable::createFromInterface($this->clock->now());
+        $now       = $startedAt->getTimestamp();
         // Rate limits are remembered per installation (one bucket per app and workspace, spec 237 FR-018).
         $memoryKey = $installation->storageKey()->workspaceKey();
         $wait      = $this->memory->rateLimitedFor($memoryKey, $method, $now);
@@ -290,29 +296,44 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
                 $seconds    = min($policy->maxRetryAfter, ctype_digit($retryAfter) ? max(1, (int) $retryAfter) : self::DEFAULT_RETRY_AFTER);
                 $this->memory->rememberRateLimit($memoryKey, $method, $now, $seconds);
                 $this->logger->warning('Slack rate limited a call.', ['installation' => $key->key(), 'method' => $method, 'retry_after' => $seconds]);
+                $this->health?->failure($installation, 'ratelimited', $status);
 
                 throw new SlackRateLimitedException($seconds);
             }
             $content = $response->getContent(false);
         } catch (ExceptionInterface $e) {
+            $this->health?->failure($installation, 'transport_error', null);
+
             throw new SlackApiException('transport_error', RedactedTransportException::from($e));
         }
 
         try {
             $data = json_decode($content, true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
+            $this->recordServerError($installation, $status);
+
             throw new SlackApiException('invalid_response', $e);
         }
         if (!is_array($data)) {
+            $this->recordServerError($installation, $status);
+
             throw new SlackApiException('invalid_response');
         }
         /** @var array<string, mixed> $data */
         if (($data['ok'] ?? null) === true) {
+            $this->health?->success($installation, $startedAt);
+
             return $data;
+        }
+        if ($status >= 500) {
+            $this->recordServerError($installation, $status);
         }
 
         $error = is_string($data['error'] ?? null) ? $data['error'] : 'unknown_error';
         $this->logger->info('Slack refused a call.', ['installation' => $key->key(), 'method' => $method, 'error' => (new SlackApiException($error))->errorCode]);
+        if ($status < 500) {
+            $this->health?->failure($installation, $error, $status);
+        }
         if ($error === 'ratelimited') {
             $seconds = min($policy->maxRetryAfter, self::DEFAULT_RETRY_AFTER);
             $this->memory->rememberRateLimit($memoryKey, $method, $now, $seconds);
@@ -344,10 +365,22 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
             throw new SlackApiException('not_installed');
         }
         if ($installation->isTokenExpired($this->clock->now())) {
+            $this->health?->failure($installation, 'token_expired', null);
+
             throw new SlackAuthException('token_expired');
         }
 
         return $installation;
+    }
+
+    /**
+     * A 5xx answer without a usable body is a transport failure for the credential health report (1.14).
+     */
+    private function recordServerError(SlackInstallation $installation, int $status): void
+    {
+        if ($status >= 500) {
+            $this->health?->failure($installation, 'transport_error', $status);
+        }
     }
 
     /**

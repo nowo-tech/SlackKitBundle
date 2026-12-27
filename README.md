@@ -73,6 +73,10 @@ per-request buffer (deferred Slack answers) is flushed on `kernel.terminate` and
   incoming webhooks go through a logger-free, untraced HttpClient. A shipped contract test case checks host stores.
   A host store can keep the admin section and *Test connection* as its default installation
   (`credentials.settings_section: true`, 1.8).
+- ✅ **Credential health** — implements [nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
+  (1.14): a tagged reporter for the client secret, the instance bot token and each workspace token (status, last
+  success / failure, revocation), fed by the outcome of every Web API call (throttled writes on a DBAL table), and
+  `CredentialRevokedEvent` once per revocation. On by default (`health.enabled`).
 - ✅ **Block Kit builder** — sections, headers, context, actions, buttons, link buttons, fields; Slack's limits
   enforced (truncate text, refuse structure overflows); `Mrkdwn::escape()` by default, fallback text and Notifier
   subjects included.

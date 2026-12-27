@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle;
 
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\ActionHandlerPass;
+use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CsrfPass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\LinkingLimiterPoolPass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\ReplayLockPass;
 use Nowo\SlackKitBundle\DependencyInjection\NowoSlackKitExtension;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 use Symfony\Component\HttpKernel\Bundle\Bundle;
@@ -33,7 +35,8 @@ final class NowoSlackKitBundle extends Bundle
     public const NOTICE_TAG = 'nowo_slack_kit.settings_notice';
 
     /**
-     * Registers the handler map, the CSRF guard of the POST actions and the replay lock store check.
+     * Registers the handler map, the CSRF guard of the POST actions, the replay lock store check and the credential
+     * health store choice.
      */
     public function build(ContainerBuilder $container): void
     {
@@ -42,6 +45,8 @@ final class NowoSlackKitBundle extends Bundle
         $container->addCompilerPass(new CsrfPass());
         $container->addCompilerPass(new ReplayLockPass());
         $container->addCompilerPass(new LinkingLimiterPoolPass());
+        // Before DoctrineBundle collects the doctrine.event_listener tags (priority 0).
+        $container->addCompilerPass(new CredentialHealthStorePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
     }
 
     /**
