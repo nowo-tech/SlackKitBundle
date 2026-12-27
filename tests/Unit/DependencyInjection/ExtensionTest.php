@@ -31,6 +31,7 @@ use Nowo\SlackKitBundle\Notifier\SlackKitTransportFactory;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Settings\ConfiguredSlackKitConfigProvider;
 use Nowo\SlackKitBundle\Settings\InstanceSettingsSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSection;
@@ -174,7 +175,8 @@ final class ExtensionTest extends TestCase
         self::assertFalse($off->hasDefinition(SlackSettingsSection::class));
         $own = $this->load(['credentials' => ['settings_section' => false]]);
         self::assertSame('slack', $own->getDefinition(SlackSettingsSection::class)->getArgument(0), 'false is the default section name');
-        self::assertSame([false, 'default'], array_slice($own->getDefinition(SlackSettingsSection::class)->getArguments(), 7), 'no host store notice; default_app (ZHG-L2)');
+        self::assertSame([false, 'default'], array_slice($own->getDefinition(SlackSettingsSection::class)->getArguments(), 7, 2), 'no host store notice; default_app (ZHG-L2)');
+        self::assertSame(SlackAppConfigProviderInterface::class, (string) $own->getDefinition(SlackSettingsSection::class)->getArgument(9), '1.13: app credentials source notice');
         self::assertSame('default', $own->getDefinition(TestConnectionController::class)->getArgument(9));
 
         $host = $this->load(['credentials' => ['store' => 'app.slack_store', 'settings_section' => true], 'default_app' => 'beacon', 'apps' => ['beacon' => []]]);

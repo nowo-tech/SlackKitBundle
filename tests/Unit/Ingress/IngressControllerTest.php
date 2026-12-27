@@ -19,12 +19,15 @@ use Nowo\SlackKitBundle\Ingress\SigningSecretResolverInterface;
 use Nowo\SlackKitBundle\Ingress\UnverifiedPayloadPeek;
 use Nowo\SlackKitBundle\Linking\SlackLink;
 use Nowo\SlackKitBundle\Security\SlackSecret;
+use Nowo\SlackKitBundle\Settings\SlackAppConfigProvider;
 use Nowo\SlackKitBundle\Tests\Support\FailingLockStore;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
+use Nowo\SlackKitBundle\Tests\Support\FakeInstanceSettings;
 use Nowo\SlackKitBundle\Tests\Support\Ingress;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -111,6 +114,32 @@ final class IngressControllerTest extends TestCase
             self::assertSame($status, $response->getStatusCode(), $text);
             self::assertSame($text, $response->getContent());
         }
+    }
+
+    /**
+     * 1.13: the app id of the check comes from the app credentials unit (Slack settings section, else configuration);
+     * a partial set in the section fails closed instead of skipping the check or using the configured app id.
+     */
+    public function testTheAppIdCheckUsesTheResolvedCredentials(): void
+    {
+        $send     = fn (Ingress $ingress, string $value): Response => $ingress->controller->interactions($this->raw($body = Fake::form(Fake::blockActions('demo.ping', $value)), Fake::signed($body)));
+        $settings = new FakeInstanceSettings(['slack.client_id' => '3333333333.4444444444']);
+        $ingress  = new Ingress(appConfig: new SlackAppConfigProvider($settings, 'slack', Fake::APP_ID));
+        $response = $send($ingress, 'v1');
+        self::assertSame(403, $response->getStatusCode(), 'partial section: refused, never the configured app id');
+        self::assertSame('App mismatch', $response->getContent());
+        self::assertContains(['level' => 'warning', 'message' => 'Slack request refused: app credentials incomplete.', 'context' => ['app' => 'default', 'reason' => 'app_credentials']], $ingress->logger->records);
+
+        $settings->values['slack.app_id']         = Fake::OTHER_APP_ID;
+        $settings->secrets['slack.client_secret'] = Fake::CLIENT_SECRET;
+        self::assertSame('App mismatch', $send($ingress, 'v2')->getContent(), 'complete section: its app id, not the configured one');
+
+        $settings->values['slack.app_id'] = Fake::APP_ID;
+        self::assertNotSame('App mismatch', $send($ingress, 'v3')->getContent(), 'the section app id matches');
+
+        $settings->values  = [];
+        $settings->secrets = [];
+        self::assertNotSame('App mismatch', $send($ingress, 'v4')->getContent(), 'nothing stored: the configured app id');
     }
 
     public function testWorkspaceMustBeConfiguredAndInstalled(): void

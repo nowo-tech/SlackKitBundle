@@ -16,6 +16,9 @@ use function array_keys;
  * - `source: installation_store`: a Slack credential that may come from the encrypted installation store
  *   (`SlackInstallationStoreInterface`, the `slack` Instance Settings section by default) when the configuration
  *   leaves it null (`env_only` false, `secret` true).
+ * - `source: settings_section` (1.13): the default app's `app_id`, `client_id` and `client_secret`, from the Slack
+ *   settings section (`client_secret` encrypted, write-only) else from the configuration, as a unit (`db_then_env`,
+ *   {@see SlackAppConfigProviderInterface}); other apps keep their configured values.
  * - `source: config`: env-only settings (`env_only` true): compile-time wiring, security controls and system signing
  *   keys, read from the bundle configuration when the container is built and never from the database. `key` is the
  *   configuration path.
@@ -43,6 +46,9 @@ final class SlackKitSettings
     /** {@see self::SETTINGS} `source` of the Slack credentials the installation store may hold. */
     public const SOURCE_INSTALLATION_STORE = 'installation_store';
 
+    /** {@see self::SETTINGS} `source` of the default app's credentials (1.13, {@see SlackAppConfigProviderInterface}). */
+    public const SOURCE_SETTINGS_SECTION = 'settings_section';
+
     /** {@see self::SETTINGS} `source` of the env-only settings. */
     public const SOURCE_CONFIG = 'config';
 
@@ -66,11 +72,15 @@ final class SlackKitSettings
         // Slack credential that the encrypted installation store may hold (configuration first, then the store).
         'apps.<name>.signing_secret' => ['type' => 'string', 'default' => null, 'secret' => true, 'env_only' => false, 'source' => self::SOURCE_INSTALLATION_STORE, 'config' => 'apps.<name>.signing_secret', 'env' => 'SLACK_SIGNING_SECRET'],
 
+        // 1.13: the default app's credentials, Slack settings section then configuration, as a unit (db_then_env).
+        'apps.<name>.app_id'        => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => false, 'source' => self::SOURCE_SETTINGS_SECTION, 'config' => 'apps.<name>.app_id', 'env' => null],
+        'apps.<name>.client_id'     => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => false, 'source' => self::SOURCE_SETTINGS_SECTION, 'config' => 'apps.<name>.client_id', 'env' => null],
+        'apps.<name>.client_secret' => ['type' => 'string', 'default' => null, 'secret' => true, 'env_only' => false, 'source' => self::SOURCE_SETTINGS_SECTION, 'config' => 'apps.<name>.client_secret', 'env' => 'SLACK_CLIENT_SECRET'],
+
         // Env-only (rule 6): wiring and existence switches.
         'runtime_settings.source'              => ['type' => 'string', 'default' => 'config', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'runtime_settings.source', 'env' => null],
         'http_client'                          => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'http_client', 'env' => null],
         'default_app'                          => ['type' => 'string', 'default' => 'default', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'default_app', 'env' => null],
-        'apps.<name>.client_id'                => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'apps.<name>.client_id', 'env' => null],
         'credentials.store'                    => ['type' => 'string', 'default' => 'instance_settings', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'credentials.store', 'env' => null],
         'credentials.settings_section'         => ['type' => 'string', 'default' => 'slack', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'credentials.settings_section', 'env' => null],
         'installations.binding_store'          => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'installations.binding_store', 'env' => null],
@@ -106,8 +116,6 @@ final class SlackKitSettings
         'ui.prefix'                            => ['type' => 'string', 'default' => '/slack-kit', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ui.prefix', 'env' => null],
 
         // Env-only (rule 6): security controls.
-        'apps.<name>.app_id'                        => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'apps.<name>.app_id', 'env' => null],
-        'apps.<name>.client_secret'                 => ['type' => 'string', 'default' => null, 'secret' => true, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'apps.<name>.client_secret', 'env' => 'SLACK_CLIENT_SECRET'],
         'installations.own_app_actors'              => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'installations.own_app_actors', 'env' => null],
         'installations.oauth.scopes'                => ['type' => 'list', 'default' => ['chat:write', 'channels:read', 'groups:read', 'users:read'], 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'installations.oauth.scopes', 'env' => null],
         'installations.oauth.optional_scopes'       => ['type' => 'list', 'default' => [], 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'installations.oauth.optional_scopes', 'env' => null],

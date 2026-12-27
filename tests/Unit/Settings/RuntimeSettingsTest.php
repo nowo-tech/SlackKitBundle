@@ -227,8 +227,15 @@ final class RuntimeSettingsTest extends TestCase
             }
         }
         // Security controls stay env-only (rule 6).
-        foreach (['ingress.max_skew_seconds', 'ingress.max_secret_candidates', 'ingress.max_body_bytes', 'interactions.value_ttl', 'interactions.legacy_until', 'linking.from_click.allow_http', 'installations.own_app_actors', 'apps.<name>.app_id', 'runtime_settings.source'] as $key) {
+        foreach (['ingress.max_skew_seconds', 'ingress.max_secret_candidates', 'ingress.max_body_bytes', 'interactions.value_ttl', 'interactions.legacy_until', 'linking.from_click.allow_http', 'installations.own_app_actors', 'runtime_settings.source'] as $key) {
             self::assertTrue(SlackKitSettings::settings()[$key]['env_only'], $key);
+        }
+        // 1.13 (owner decision 2026-12-27): the default app's credentials come from the Slack settings section, then
+        // the configuration, as a unit; the client secret is the only secret of the three.
+        foreach (['apps.<name>.app_id' => false, 'apps.<name>.client_id' => false, 'apps.<name>.client_secret' => true] as $key => $secret) {
+            self::assertSame(SlackKitSettings::SOURCE_SETTINGS_SECTION, SlackKitSettings::settings()[$key]['source'], $key);
+            self::assertFalse(SlackKitSettings::settings()[$key]['env_only'], $key);
+            self::assertSame($secret, SlackKitSettings::settings()[$key]['secret'], $key);
         }
     }
 

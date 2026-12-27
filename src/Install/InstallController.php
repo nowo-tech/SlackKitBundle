@@ -115,7 +115,9 @@ final readonly class InstallController
     #[Route(path: '/{app}/{scopeType}/{scopeId}', name: self::START, requirements: ['app' => '[a-z0-9_]{1,32}', 'scopeType' => '[a-z][a-z0-9_]{0,31}', 'scopeId' => '[A-Za-z0-9_.:\-]{1,128}'], methods: ['POST'])]
     public function start(Request $request, string $app, string $scopeType, string $scopeId): RedirectResponse
     {
-        if (!$this->apps->has($app) || !$this->apps->canInstall($app)) {
+        // 1.13: one read of the app credentials (Slack settings section, else the configuration) for this request.
+        $credentials = $this->apps->config($app);
+        if (!$this->apps->has($app) || !$credentials->isOAuthReady()) {
             throw new NotFoundHttpException('Unknown Slack app.');
         }
         // The route requirements are the scope patterns: the scope is well-formed here.
@@ -134,7 +136,7 @@ final readonly class InstallController
         $state = $this->states->issue($request->getSession(), $app, $scope, $account);
 
         return new RedirectResponse(self::AUTHORIZE_URL . '?' . http_build_query([
-            'client_id'    => $this->apps->clientId($app),
+            'client_id'    => $credentials->clientId,
             'scope'        => implode(',', array_values(array_unique([...$this->scopes, ...$this->optionalScopes]))),
             'redirect_uri' => $this->redirectUri(),
             'state'        => $state,
@@ -175,14 +177,14 @@ final readonly class InstallController
             return $this->refused($request, $back, 'not_allowed');
         }
 
-        $code         = $request->query->get('code');
-        $clientId     = $this->apps->clientId($app);
-        $clientSecret = $this->apps->clientSecret($app);
+        $code = $request->query->get('code');
+        // 1.13: client id, client secret and app id of this callback come from one read (never mixed).
+        $credentials = $this->apps->config($app);
         try {
-            if (!is_string($code) || $clientId === null || !$clientSecret instanceof SlackSecret) {
+            if (!is_string($code) || !$credentials->isOAuthReady() || $credentials->clientId === null || !$credentials->clientSecret instanceof SlackSecret) {
                 throw new InvalidArgumentException('Missing code or client credentials.');
             }
-            $grant = $this->oauth->exchange(new SlackOAuthExchange($clientId, $clientSecret, $code, $this->redirectUri()));
+            $grant = $this->oauth->exchange(new SlackOAuthExchange($credentials->clientId, $credentials->clientSecret, $code, $this->redirectUri()));
         } catch (InvalidArgumentException) {
             return $this->back($request, $back, 'error', 'install.flash.failed', ['%error%' => 'invalid_request'], $this->translator);
         } catch (SlackApiException $e) {
@@ -191,7 +193,7 @@ final readonly class InstallController
             return $this->back($request, $back, 'error', 'install.flash.failed', ['%error%' => $e->errorCode], $this->translator);
         }
 
-        $refusal  = $this->refusal($app, $grant);
+        $refusal  = $this->refusal($credentials->appId, $grant);
         $key      = $grant->team instanceof SlackTeamId ? new SlackInstallationKey($app, $grant->team, $grant->enterprise) : null;
         $existing = $key instanceof SlackInstallationKey ? $this->store->find($key) : null;
         $existing = $key instanceof SlackInstallationKey && $existing instanceof SlackInstallation && $key->admits($existing) ? $existing : null;
@@ -244,14 +246,14 @@ final readonly class InstallController
      * Why a grant is refused, or null: another Slack app, an org-wide install, a token rotation grant, or a missing
      * required scope.
      */
-    private function refusal(string $app, SlackOAuthGrant $grant): ?string
+    private function refusal(?string $appId, SlackOAuthGrant $grant): ?string
     {
         return match (true) {
-            $grant->appId === null || $grant->appId !== $this->apps->appId($app) => 'app_mismatch',
-            $grant->enterpriseInstall                                            => 'enterprise_install',
-            $grant->rotating                                                     => 'token_rotation_unsupported',
-            array_diff($this->scopes, $grant->scopes) !== []                     => 'missing_scope',
-            default                                                              => null,
+            $grant->appId === null || $grant->appId !== $appId => 'app_mismatch',
+            $grant->enterpriseInstall                          => 'enterprise_install',
+            $grant->rotating                                   => 'token_rotation_unsupported',
+            array_diff($this->scopes, $grant->scopes) !== []   => 'missing_scope',
+            default                                            => null,
         };
     }
 

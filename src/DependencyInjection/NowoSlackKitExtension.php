@@ -65,6 +65,8 @@ use Nowo\SlackKitBundle\Routing\SlackKitRouteLoader;
 use Nowo\SlackKitBundle\Security\SlackSecret;
 use Nowo\SlackKitBundle\Settings\ConfiguredSlackKitConfigProvider;
 use Nowo\SlackKitBundle\Settings\InstanceSettingsSlackKitConfigProvider;
+use Nowo\SlackKitBundle\Settings\SlackAppConfigProvider;
+use Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitConfig;
 use Nowo\SlackKitBundle\Settings\SlackKitConfigProviderInterface;
 use Nowo\SlackKitBundle\Settings\SlackKitRuntimeSettingsSection;
@@ -177,6 +179,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $hostSection      = $this->registerHostSection($container, $config['credentials'], $config['default_app']);
         $bindings         = $this->registerBindings($container, $config['installations']['binding_store']);
         $this->registerBoundaries($container);
+        $this->registerAppConfig($container, $config, $instanceSettings || $hostSection, $hostSection);
         $this->registerClient($container, $config);
         if ($bindings) {
             $this->registerChannelDirectory($container, $config['channels']);
@@ -442,6 +445,30 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     }
 
     /**
+     * 1.13: the default app's credentials (`app_id`, `client_id`, `client_secret`), `db_then_env` as a unit: the Slack
+     * settings section when the bundle has one (InstanceSettings store, or a host store with
+     * `credentials.settings_section: true`), else the configuration only. The configured values stay `%env()%`
+     * placeholders here, resolved when the service is created; the section is read on every use. The alias is set
+     * here, so a host alias in its own services wins.
+     *
+     * @param array<string, mixed> $config
+     */
+    private function registerAppConfig(ContainerBuilder $container, array $config, bool $section, bool $hostSection): void
+    {
+        /** @var array{default_app: string, apps: array<string, array{app_id: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{settings_section: string|true}} $config */
+        $app = $config['apps'][$config['default_app']];
+        $container->setDefinition(SlackAppConfigProvider::class, (new Definition(SlackAppConfigProvider::class, [
+            $section ? new Reference(InstanceSettingsInterface::class) : null,
+            $hostSection ? self::HOST_SECTION : (is_string($config['credentials']['settings_section']) ? $config['credentials']['settings_section'] : self::HOST_SECTION),
+            $app['app_id'],
+            $app['client_id'],
+            $app['client_secret'],
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->addTag('monolog.logger', ['channel' => 'slack']));
+        $container->setAlias(SlackAppConfigProviderInterface::class, SlackAppConfigProvider::class)->setPublic(true);
+    }
+
+    /**
      * @param array<string, mixed> $config
      */
     private function registerClient(ContainerBuilder $container, array $config): void
@@ -451,6 +478,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $config['default_app'],
             $config['apps'],
             new Reference(SlackInstallationStoreInterface::class),
+            new Reference(SlackAppConfigProviderInterface::class),
         ]));
         $container->setDefinition(ApiPolicy::class, new Definition(ApiPolicy::class, [
             $config['api']['timeout'],
@@ -809,6 +837,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         ];
         $arguments[] = $hostSection;
         $arguments[] = $config['default_app'];
+        $arguments[] = new Reference(SlackAppConfigProviderInterface::class);
         $container->setDefinition(SlackSettingsSection::class, (new Definition(SlackSettingsSection::class, $arguments))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
         if (!$testConnection) {
             return;

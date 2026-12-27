@@ -28,9 +28,11 @@ use Symfony\Component\Validator\Constraints\Regex;
 /**
  * The Slack instance settings section (default name `slack`): bot token and signing secret (encrypted secrets),
  * workspace id and the e-mail lookup switch — the keys Symfony Beacon already uses — plus (1.8) the read-only workspace
- * name Test connection stores. The intro shows the Interactivity
- * URL; *Test connection* (POST + CSRF) follows Save once a token is stored; notices say when Slack is not configured
- * and add host notices.
+ * name Test connection stores, and (1.13) the default app's credentials: `app_id`, `client_id` (plain) and
+ * `client_secret` (encrypted secret, write-only, never revealable), resolved as a unit over the configuration by
+ * {@see SlackAppConfigProviderInterface}. The intro shows the Interactivity
+ * URL; *Test connection* (POST + CSRF) follows Save once a token is stored; notices say when Slack is not configured,
+ * (1.13) where the app credentials come from (never their values), and add host notices.
  */
 final class SlackSettingsSection extends AbstractSettingsSection implements SettingsSectionActionsInterface, SettingsSectionNoticesInterface
 {
@@ -45,6 +47,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      * @param bool $hostStore the section is the default installation of a host store (`credentials.settings_section:
      *                        true`): an uninstall never clears it, so the notice says how to disconnect
      * @param string $defaultApp configured `default_app` (audit ZHG-L2: the installation this section shows)
+     * @param SlackAppConfigProviderInterface|null $appConfig app credentials (1.13: the source notice; null: none)
      */
     public function __construct(
         private readonly string $name,
@@ -56,6 +59,7 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         private readonly ?string $interactivityRoute = null,
         private readonly bool $hostStore = false,
         private readonly string $defaultApp = SlackInstallationKey::DEFAULT_APP,
+        private readonly ?SlackAppConfigProviderInterface $appConfig = null,
     ) {
     }
 
@@ -125,6 +129,19 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         yield SettingField::string(InstanceSettingsInstallationStore::TEAM_NAME, null, 'settings.slack.team_name', 'settings.slack.team_name_help', constraints: [
             new Length(max: InstanceSettingsInstallationStore::TEAM_NAME_MAX_LENGTH),
         ])->withFormOptions(['disabled' => true]);
+        // 1.13: the default app's credentials ("Add to Slack", the api_app_id check, host OAuth flows). All three or
+        // none: a partial set is "not configured" and is never completed from the configuration.
+        yield SettingField::string(SlackAppConfigProvider::APP_ID, null, 'settings.slack.app_id', 'settings.slack.app_id_help', constraints: [
+            new Regex(pattern: SlackAppConfigProvider::APP_ID_PATTERN, message: 'A Slack app id starts with A followed by capital letters and digits.'),
+        ]);
+        yield SettingField::string(SlackAppConfigProvider::CLIENT_ID, null, 'settings.slack.client_id', 'settings.slack.client_id_help', constraints: [
+            new Regex(pattern: SlackAppConfigProvider::CLIENT_ID_PATTERN, message: 'A Slack client id is two groups of digits separated by a dot.'),
+        ]);
+        // Write-only: never revealable, never echoed back in the form.
+        yield SettingField::secret(SlackAppConfigProvider::CLIENT_SECRET, 'settings.slack.client_secret', 'settings.slack.client_secret_help', constraints: [
+            new Length(min: 16, max: 128),
+            new Regex(pattern: SlackSecret::CLIENT_SECRET_PATTERN, message: 'A client secret has 16 to 128 letters or digits.'),
+        ]);
     }
 
     /**
@@ -171,8 +188,25 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         if ($this->hostStore && $installation instanceof SlackInstallation) {
             yield new TranslatableMessage('settings.slack.notice_host_store', [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
         }
+        if ($this->appConfig instanceof SlackAppConfigProviderInterface) {
+            yield new TranslatableMessage($this->appSourceNotice($this->appConfig->current()), [], NowoSlackKitBundle::TRANSLATION_DOMAIN);
+        }
         foreach ($this->noticeProviders as $provider) {
             yield from $provider->getNotices();
         }
+    }
+
+    /**
+     * 1.13: where the app credentials come from (db / env / none, incomplete or unreadable), never their values.
+     */
+    private function appSourceNotice(SlackAppConfig $config): string
+    {
+        return match (true) {
+            $config->incomplete && $config->source === SlackAppConfig::SOURCE_DB => 'settings.slack.notice_app_source_incomplete',
+            $config->incomplete                                                  => 'settings.slack.notice_app_source_unreadable',
+            $config->source === SlackAppConfig::SOURCE_DB                        => 'settings.slack.notice_app_source_db',
+            $config->source === SlackAppConfig::SOURCE_ENV                       => 'settings.slack.notice_app_source_env',
+            default                                                              => 'settings.slack.notice_app_source_none',
+        };
     }
 }
