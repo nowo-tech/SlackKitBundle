@@ -285,11 +285,17 @@ stored in the Slack settings section, with the configuration as a fallback **as 
   (403, reason `app_credentials`) for installations that record no app id, instead of being skipped or using the
   configured app id. A section that cannot be read is also "not configured" (no fallback to the environment, whose
   values may belong to another app); the warning carries the exception class only.
+- **Saved together (1.13.1)**: a save that would leave one or two of the three stored is refused and stores nothing
+  (Instance Settings save filter, for the form, the API and import), so the fail-closed state above is not reached by
+  an ordinary save. Sets stored before 1.13.1, a value written around Instance Settings, or two concurrent saves can
+  still leave a partial set: the read side stays fail-closed for them. The check reads only whether a client secret is
+  stored, never its value, and its error names fields only.
 - **Validated on read**: the stored `app_id` (`^A[A-Z0-9]{2,30}$`), `client_id` (`<digits>.<digits>`) and
   `client_secret` (16-128 letters or digits) are checked again on every read, so a value written around the form
   cannot reach the OAuth URL or the exchange.
 - **Server-side secret**: `SlackAppConfigProviderInterface::clientSecret()` returns a `SlackSecret` (redacted in
-  dumps; `json_encode()` and serialisation throw). Hosts send `reveal()` to `oauth.v2.access` only, through a client
+  dumps; `json_encode()` and serialisation throw). Since 1.13.1 the provider also keeps the configured (`%env()%`)
+  client secret as a `SlackSecret`, so a dump of the provider itself does not show it. Hosts send `reveal()` to `oauth.v2.access` only, through a client
   that does not log request bodies or headers; **never log it, render it or return it in a response**.
 - **Worker mode**: the provider is stateless (`readonly`, Igor-clean) and reads the section on every call; the
   configured `%env()%` values are resolved when the service is created, never compiled into the container.

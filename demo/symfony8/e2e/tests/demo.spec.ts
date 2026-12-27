@@ -29,6 +29,18 @@ test.describe('Slack kit demo', () => {
     await expect(page.getByText('Connected to Demo workspace (T00000000) as demobot.')).toBeVisible();
   });
 
+  test('a partial set of Slack app credentials is refused and nothing is saved', async ({ page }) => {
+    await page.goto('/admin/settings/sections/slack');
+    const form = sectionForm(page);
+    await form.getByLabel('Slack app id').fill('A0E2EPARTIAL');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Enter the Slack app id, client id and client secret together, or clear all three. Nothing was saved.').first()).toBeVisible();
+
+    await page.goto('/admin/settings/sections/slack');
+    await expect(sectionForm(page).getByLabel('Slack app id')).toHaveValue('');
+    await expect(page.getByText('Slack app credentials: incomplete in this section.')).toHaveCount(0);
+  });
+
   test('claim, confirm from the fake Slack, then act through a signed button', async ({ page }) => {
     await resetLink(page);
     await expect(page.getByTestId('slack-kit-link-status')).toHaveAttribute('data-status', 'none');

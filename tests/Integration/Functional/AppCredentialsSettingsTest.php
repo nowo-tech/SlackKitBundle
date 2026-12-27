@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Integration\Functional;
 
+use DateTimeImmutable;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
+use Nowo\InstanceSettingsBundle\Entity\SettingValue;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
+use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Settings\SlackAppConfig;
@@ -18,15 +23,19 @@ use Nowo\SlackKitBundle\Tests\Support\SectionBackedHostStore;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\DomCrawler\Field\InputFormField;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
+use function array_keys;
 use function base64_encode;
 use function is_string;
 use function json_encode;
 use function parse_str;
 use function parse_url;
 use function str_contains;
+use function substr_count;
 
 use const PHP_URL_QUERY;
 
@@ -34,7 +43,7 @@ use const PHP_URL_QUERY;
  * 1.13 (owner decision 2026-12-27): the default app's `app_id`, `client_id` and `client_secret` are edited in the
  * Slack settings section (client secret encrypted and write-only) and resolve `db_then_env` as a unit, end to end:
  * source notice, audit change set, "Add to Slack" with the stored client in the same kernel (no restart), and the
- * environment again once the three are removed.
+ * environment again once the three are removed. 1.13.1: a save that would leave a partial set is refused.
  */
 final class AppCredentialsSettingsTest extends KernelTestCase
 {
@@ -109,11 +118,12 @@ final class AppCredentialsSettingsTest extends KernelTestCase
         self::assertStringNotContainsString(Fake::CLIENT_SECRET, $logs);
     }
 
-    public function testAPartialSetIsNotConfiguredAndRemovingAllThreeReturnsToTheEnvironment(): void
+    public function testALegacyPartialSetIsNotConfiguredAndRemovingAllThreeReturnsToTheEnvironment(): void
     {
         $kernel = $this->kernel();
         $client = $this->client($kernel);
-        $this->settings($kernel)->save('slack', ['client_id' => self::DB_CLIENT_ID]);
+        // A partial set stored before 1.13.1 (written straight to the table: a save refuses it now).
+        $this->storeLegacyRow($kernel, 'client_id', self::DB_CLIENT_ID);
 
         $html = $this->page($client);
         self::assertStringContainsString('Slack app credentials: incomplete in this section.', $html);
@@ -123,6 +133,12 @@ final class AppCredentialsSettingsTest extends KernelTestCase
         $client->request('POST', '/slack-kit/install/default/organization/org-1');
         self::assertSame(404, $client->getResponse()->getStatusCode());
 
+        // A save that does not touch the three keeps working (the form re-submits the stored plain values).
+        $this->save($client, ['team_id' => Fake::TEAM]);
+        self::assertSame(Fake::TEAM, $this->settings($kernel)->getString('slack.team_id'));
+        self::assertSame(self::DB_CLIENT_ID, $this->settings($kernel)->getString('slack.client_id'));
+
+        // Completing the set is accepted (the stored client id counts).
         $this->settings($kernel)->save('slack', ['app_id' => self::DB_APP_ID, 'client_secret' => self::DB_CLIENT_SECRET]);
         self::assertTrue($this->provider($kernel)->isOAuthReady());
         self::assertSame(self::DB_CLIENT_SECRET, $this->provider($kernel)->clientSecret()?->reveal());
@@ -130,6 +146,49 @@ final class AppCredentialsSettingsTest extends KernelTestCase
         $this->settings($kernel)->save('slack', ['app_id' => null, 'client_id' => null, 'client_secret' => null]);
         self::assertSame(SlackAppConfig::SOURCE_ENV, $this->provider($kernel)->source());
         self::assertSame(Fake::CLIENT_ID, $this->start($client)['client_id'], 'the environment again');
+    }
+
+    /**
+     * 1.13.1: a save that would leave one or two of the three stored is refused, in the form (422, an error on each
+     * missing field, nothing stored) and through the API; a blank secret keeps the stored one.
+     */
+    public function testASaveLeavingAPartialSetIsRefusedAndStoresNothing(): void
+    {
+        $kernel   = $this->kernel();
+        $client   = $this->client($kernel);
+        $settings = $this->settings($kernel);
+        $error    = 'Enter the Slack app id, client id and client secret together, or clear all three. Nothing was saved.';
+
+        // The form: an app id alone, with a team id in the same save.
+        $this->submit($client, ['app_id' => self::DB_APP_ID, 'team_id' => Fake::TEAM]);
+        self::assertSame(422, $client->getResponse()->getStatusCode());
+        self::assertSame(2, substr_count((string) $client->getResponse()->getContent(), $error), 'on the client id and the client secret');
+        self::assertNull($settings->getString('slack.app_id'), 'nothing stored');
+        self::assertNull($settings->getString('slack.team_id'), 'not even the other fields of the save');
+        self::assertSame(SlackAppConfig::SOURCE_ENV, $this->provider($kernel)->source());
+
+        // The API: a secret alone.
+        try {
+            $settings->save('slack', ['client_secret' => self::DB_CLIENT_SECRET]);
+            self::fail('a partial set must be refused');
+        } catch (InvalidSettingValueException $e) {
+            self::assertSame(['app_id', 'client_id'], array_keys($e->violations));
+            self::assertStringNotContainsString(self::DB_CLIENT_SECRET, $e->getMessage());
+        }
+        self::assertFalse($settings->hasSecret('slack.client_secret'));
+
+        // All three, then a form save that leaves the secret blank keeps it.
+        $this->save($client, ['app_id' => self::DB_APP_ID, 'client_id' => self::DB_CLIENT_ID, 'client_secret' => self::DB_CLIENT_SECRET]);
+        $this->save($client, ['app_id' => 'A0DBDBDB02']);
+        self::assertSame('A0DBDBDB02', $settings->getString('slack.app_id'));
+        self::assertSame(self::DB_CLIENT_SECRET, $this->provider($kernel)->clientSecret()?->reveal());
+
+        // Clearing one field alone is refused; the set stays as it was.
+        $this->submit($client, ['client_id' => '']);
+        self::assertSame(422, $client->getResponse()->getStatusCode());
+        self::assertSame(1, substr_count((string) $client->getResponse()->getContent(), $error));
+        self::assertSame(self::DB_CLIENT_ID, $settings->getString('slack.client_id'));
+        self::assertTrue($this->provider($kernel)->isOAuthReady());
     }
 
     public function testTheProviderIsAPublicServiceAndTheSectionOnlyEchoesPlainValues(): void
@@ -159,11 +218,22 @@ final class AppCredentialsSettingsTest extends KernelTestCase
     }
 
     /**
-     * Submits the section form with the given values (a secret field is typed into its input).
+     * Submits the section form with the given values and expects it saved.
      *
      * @param array<string, string> $values
      */
     private function save(KernelBrowser $client, array $values): void
+    {
+        $this->submit($client, $values);
+        self::assertLessThan(400, $client->getResponse()->getStatusCode(), (string) $client->getResponse()->getContent());
+    }
+
+    /**
+     * Submits the section form with the given values (a secret field is typed into its input).
+     *
+     * @param array<string, string> $values
+     */
+    private function submit(KernelBrowser $client, array $values): Crawler
     {
         $crawler = $client->request('GET', self::PAGE);
         $form    = $crawler->filter('form')->reduce(static fn ($node): bool => $node->filter('input[name$="[app_id]"]')->count() > 0)->form();
@@ -174,8 +244,26 @@ final class AppCredentialsSettingsTest extends KernelTestCase
                 }
             }
         }
-        $client->submit($form);
-        self::assertLessThan(400, $client->getResponse()->getStatusCode(), (string) $client->getResponse()->getContent());
+
+        return $client->submit($form);
+    }
+
+    /**
+     * A plain row written straight to the settings table (a set stored before 1.13.1).
+     */
+    private function storeLegacyRow(SlackKitTestKernel $kernel, string $name, string $value): void
+    {
+        $doctrine = $kernel->getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $doctrine);
+        $em = $doctrine->getManager();
+        self::assertInstanceOf(EntityManagerInterface::class, $em);
+        $now = new DateTimeImmutable();
+        $em->persist((new SettingValue('slack', $name, $now))->storeValue($value, $now));
+        $em->flush();
+        $settings = $this->settings($kernel);
+        if ($settings instanceof ResetInterface) {
+            $settings->reset();
+        }
     }
 
     /**

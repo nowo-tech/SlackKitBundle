@@ -44,6 +44,12 @@ final readonly class SlackAppConfigProvider implements SlackAppConfigProviderInt
     /** OAuth client id format accepted from the section (Slack issues `<digits>.<digits>`). */
     public const CLIENT_ID_PATTERN = '/^[0-9]{1,30}\.[0-9]{1,30}$/';
 
+    /** The configured client secret (1.13.1: kept only as a {@see SlackSecret}, so a dump never shows it; null when missing or malformed). */
+    private ?SlackSecret $clientSecret;
+
+    /** Whether a client secret is configured at all (a malformed one still makes the configuration the source, as in 1.12). */
+    private bool $clientSecretConfigured;
+
     /**
      * @param InstanceSettingsInterface|null $settings Instance Settings holding the Slack section (null: configuration only)
      * @param string $section Slack section name (`slack`, or `credentials.settings_section`)
@@ -58,9 +64,11 @@ final readonly class SlackAppConfigProvider implements SlackAppConfigProviderInt
         private ?string $appId = null,
         private ?string $clientId = null,
         #[SensitiveParameter]
-        private ?string $clientSecret = null,
+        ?string $clientSecret = null,
         private ?LoggerInterface $logger = null,
     ) {
+        $this->clientSecretConfigured = $this->text($clientSecret) !== null;
+        $this->clientSecret           = SlackSecret::tryClientSecret($clientSecret);
     }
 
     /**
@@ -142,12 +150,11 @@ final readonly class SlackAppConfigProvider implements SlackAppConfigProviderInt
     {
         $appId    = $this->text($this->appId);
         $clientId = $this->text($this->clientId);
-        $secret   = $this->text($this->clientSecret);
-        if ($appId === null && $clientId === null && $secret === null) {
+        if ($appId === null && $clientId === null && !$this->clientSecretConfigured) {
             return new SlackAppConfig();
         }
 
-        return new SlackAppConfig(SlackAppConfig::SOURCE_ENV, $appId, $clientId, SlackSecret::tryClientSecret($secret));
+        return new SlackAppConfig(SlackAppConfig::SOURCE_ENV, $appId, $clientId, $this->clientSecret);
     }
 
     /**
