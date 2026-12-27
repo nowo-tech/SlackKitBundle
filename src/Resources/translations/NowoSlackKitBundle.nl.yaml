@@ -16,6 +16,7 @@ settings:
         client_id_help: "OAuth-client-id van de Slack-app (Basic Information), cijfers.cijfers."
         client_secret: "Client-secret"
         client_secret_help: "OAuth-client-secret van de Slack-app. Versleuteld opgeslagen en nooit meer getoond."
+        app_credentials_partial: "Vul de Slack-app-id, client-id en client-secret samen in, of maak alle drie leeg. Er is niets opgeslagen."
         allow_email_lookup: "\"Vind mij via e-mail\" toestaan"
         allow_email_lookup_help: "Stuurt het e-mailadres van het lid naar Slack (users.lookupByEmail) om de Slack-ID te vinden. Vermeld dit in je privacyverklaring."
         test_connection: "Verbinding testen"

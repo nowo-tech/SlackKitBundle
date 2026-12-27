@@ -838,6 +838,9 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $arguments[] = $hostSection;
         $arguments[] = $config['default_app'];
         $arguments[] = new Reference(SlackAppConfigProviderInterface::class);
+        // 1.13.1: the partial app-credentials check reads whether a client secret is stored, and translates its error.
+        $arguments[] = new Reference(InstanceSettingsInterface::class, ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $arguments[] = new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE);
         $container->setDefinition(SlackSettingsSection::class, (new Definition(SlackSettingsSection::class, $arguments))->addTag(NowoInstanceSettingsBundle::SECTION_TAG));
         if (!$testConnection) {
             return;

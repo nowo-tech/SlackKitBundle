@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Settings;
 
 use Nowo\FormKitBundle\Form\CsrfOnlyFormFactory;
+use Nowo\InstanceSettingsBundle\Exception\InvalidSettingValueException;
 use Nowo\InstanceSettingsBundle\Section\AbstractSettingsSection;
 use Nowo\InstanceSettingsBundle\Section\SectionActionContext;
 use Nowo\InstanceSettingsBundle\Section\SettingField;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionActionsInterface;
 use Nowo\InstanceSettingsBundle\Section\SettingsSectionNoticesInterface;
+use Nowo\InstanceSettingsBundle\Section\SettingsSectionSaveFilterInterface;
+use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\SlackKitBundle\Controller\TestConnectionController;
 use Nowo\SlackKitBundle\Credentials\InstanceSettingsInstallationStore;
 use Nowo\SlackKitBundle\Credentials\SlackInstallation;
@@ -20,10 +23,16 @@ use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use Nowo\SlackKitBundle\Security\SlackSecret;
 use Nowo\UiKitBundle\View\Action;
 use Nowo\UiKitBundle\View\Label;
+use SensitiveParameter;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Translation\TranslatableMessage;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\Regex;
+use Symfony\Contracts\Translation\TranslatorInterface;
+
+use function array_key_exists;
+use function is_scalar;
+use function trim;
 
 /**
  * The Slack instance settings section (default name `slack`): bot token and signing secret (encrypted secrets),
@@ -33,9 +42,21 @@ use Symfony\Component\Validator\Constraints\Regex;
  * {@see SlackAppConfigProviderInterface}. The intro shows the Interactivity
  * URL; *Test connection* (POST + CSRF) follows Save once a token is stored; notices say when Slack is not configured,
  * (1.13) where the app credentials come from (never their values), and add host notices.
+ *
+ * 1.13.1: a save that changes the app credentials must leave all three stored or none ({@see self::filterValues()});
+ * a partial set is refused with an error on each missing field and nothing is saved.
  */
-final class SlackSettingsSection extends AbstractSettingsSection implements SettingsSectionActionsInterface, SettingsSectionNoticesInterface
+final class SlackSettingsSection extends AbstractSettingsSection implements SettingsSectionActionsInterface, SettingsSectionNoticesInterface, SettingsSectionSaveFilterInterface
 {
+    /** Translation key of the error shown on each missing app credentials field when a save would leave a partial set (1.13.1). */
+    public const PARTIAL_APP_CREDENTIALS_ERROR = 'settings.slack.app_credentials_partial';
+
+    /** English text of {@see self::PARTIAL_APP_CREDENTIALS_ERROR}, used without a translator. */
+    private const PARTIAL_APP_CREDENTIALS_FALLBACK = 'Enter the Slack app id, client id and client secret together, or clear all three. Nothing was saved.';
+
+    /** The default app's credentials fields, saved together or not at all (1.13.1). */
+    private const APP_CREDENTIALS = [SlackAppConfigProvider::APP_ID, SlackAppConfigProvider::CLIENT_ID, SlackAppConfigProvider::CLIENT_SECRET];
+
     /**
      * @param string $name section name
      * @param SlackInstallationStoreInterface $store installation store (status and notices)
@@ -48,6 +69,9 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
      *                        true`): an uninstall never clears it, so the notice says how to disconnect
      * @param string $defaultApp configured `default_app` (audit ZHG-L2: the installation this section shows)
      * @param SlackAppConfigProviderInterface|null $appConfig app credentials (1.13: the source notice; null: none)
+     * @param InstanceSettingsInterface|null $settings Instance Settings holding this section (1.13.1: whether a client
+     *                                                 secret is stored when a save leaves it blank; null: a blank secret counts as not stored)
+     * @param TranslatorInterface|null $translator translator of the partial-set error (1.13.1; null: English)
      */
     public function __construct(
         private readonly string $name,
@@ -60,7 +84,68 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         private readonly bool $hostStore = false,
         private readonly string $defaultApp = SlackInstallationKey::DEFAULT_APP,
         private readonly ?SlackAppConfigProviderInterface $appConfig = null,
+        private readonly ?InstanceSettingsInterface $settings = null,
+        private readonly ?TranslatorInterface $translator = null,
     ) {
+    }
+
+    /**
+     * 1.13.1: refuses a save that would leave the default app's credentials partly stored. When the save changes any of
+     * `app_id`, `client_id` or `client_secret`, the three must end up all stored or all removed: a value left out of the
+     * save (a blank secret in the form) keeps the stored one, a blank or null value removes it. Otherwise an
+     * {@see InvalidSettingValueException} names each field that would be missing, and nothing is saved (Instance
+     * Settings shows the message on those fields in the form; the API and import refuse the save).
+     *
+     * A save that does not change any of the three passes as is, so a partial set already stored before 1.13.1 does not
+     * block other changes to the section; it stays "not configured" ({@see SlackAppConfigProvider}) and the default
+     * installation's requests stay refused until it is completed or cleared. The stored secret is checked before the
+     * save takes its lock: a concurrent save of the same fields can still leave a partial set, which is handled the
+     * same way.
+     *
+     * @param array<string, mixed> $values field name => submitted value (may hold the client secret: never in a trace)
+     * @param array<string, bool|float|int|string|null> $current effective plain values before the save
+     *
+     * @throws InvalidSettingValueException when the save would leave one or two of the three stored
+     *
+     * @return array<string, mixed> the values, unchanged
+     */
+    public function filterValues(#[SensitiveParameter] array $values, array $current): array
+    {
+        $changed = false;
+        $stored  = [];
+        foreach ([SlackAppConfigProvider::APP_ID, SlackAppConfigProvider::CLIENT_ID] as $name) {
+            $before = self::filled($current[$name] ?? null);
+            if (!array_key_exists($name, $values)) {
+                $stored[$name] = $before !== null;
+
+                continue;
+            }
+            $after         = self::filled($values[$name]);
+            $changed       = $changed || $after !== $before;
+            $stored[$name] = $after !== null;
+        }
+        if (array_key_exists(SlackAppConfigProvider::CLIENT_SECRET, $values)) {
+            $changed                                       = true;
+            $stored[SlackAppConfigProvider::CLIENT_SECRET] = self::filled($values[SlackAppConfigProvider::CLIENT_SECRET]) !== null;
+        } else {
+            $stored[SlackAppConfigProvider::CLIENT_SECRET] = $this->settings?->hasSecret($this->name . '.' . SlackAppConfigProvider::CLIENT_SECRET) ?? false;
+        }
+        $missing = [];
+        foreach (self::APP_CREDENTIALS as $name) {
+            if (!$stored[$name]) {
+                $missing[] = $name;
+            }
+        }
+        if (!$changed || $missing === [] || $missing === self::APP_CREDENTIALS) {
+            return $values;
+        }
+        $message    = $this->translator?->trans(self::PARTIAL_APP_CREDENTIALS_ERROR, [], NowoSlackKitBundle::TRANSLATION_DOMAIN) ?? self::PARTIAL_APP_CREDENTIALS_FALLBACK;
+        $violations = [];
+        foreach ($missing as $name) {
+            $violations[$name] = [$message];
+        }
+
+        throw new InvalidSettingValueException($this->name, $violations);
     }
 
     /**
@@ -194,6 +279,19 @@ final class SlackSettingsSection extends AbstractSettingsSection implements Sett
         foreach ($this->noticeProviders as $provider) {
             yield from $provider->getNotices();
         }
+    }
+
+    /**
+     * A submitted or stored value as a non-empty trimmed string, or null (nothing stored).
+     */
+    private static function filled(#[SensitiveParameter] mixed $value): ?string
+    {
+        if ($value === null || $value === false || !is_scalar($value)) {
+            return null;
+        }
+        $value = trim((string) $value);
+
+        return $value === '' ? null : $value;
     }
 
     /**

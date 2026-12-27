@@ -253,6 +253,14 @@ host store and `settings_section: true`) has three more fields for the **default
 
 Other apps (`apps.<name>` other than `default_app`) always use their configured values.
 
+**Saved together (1.13.1).** A save of the section that changes any of the three must leave all three stored or none:
+otherwise it is refused, nothing is saved, and the form shows "Enter the Slack app id, client id and client secret
+together, or clear all three." on each missing field (the API and import refuse it with Instance Settings'
+`InvalidSettingValueException`). A blank client secret keeps the stored one; a blank `app_id` or `client_id`, or the
+client secret's clear box, removes it. A save that does not change any of the three (e.g. only the bot token) is
+accepted even while a partial set from 1.13.0 is stored; such a set keeps the "incomplete" behaviour above until it is
+completed or cleared.
+
 Read it from `Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface` (public service; default
 `SlackAppConfigProvider`):
 

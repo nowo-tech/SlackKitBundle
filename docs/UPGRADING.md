@@ -39,6 +39,18 @@ are listed per target version.
 
 ## Unreleased
 
+No breaking change for configuration or code. One behaviour change in the Slack settings section:
+
+- A save that would leave one or two of **Slack app id**, **Client id** and **Client secret** stored is now refused
+  (nothing is saved; the form shows the error on the missing fields; the API and import throw Instance Settings'
+  `InvalidSettingValueException`). Enter all three, or clear all three to use the environment. A blank client secret
+  still keeps the stored one.
+- If the section's source notice says **"incomplete"** (a partial set saved with 1.13.0), complete or clear the three
+  fields: other saves of the section keep working meanwhile, and "Add to Slack" stays off and the default
+  installation's requests stay refused until then, as in 1.13.0.
+- Code that builds `SlackSettingsSection` by hand keeps working: the new `settings` and `translator` arguments are
+  optional and last (without `settings`, a blank client secret counts as not stored).
+
 ## To 1.13.0
 
 From **1.12.1**:

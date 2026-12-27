@@ -20,7 +20,10 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
 use function json_encode;
+use function ob_get_clean;
+use function ob_start;
 use function print_r;
+use function var_dump;
 
 /**
  * 1.13 (owner decision 2026-12-27): the default app's `app_id`, `client_id` and `client_secret` resolve `db_then_env`
@@ -173,6 +176,25 @@ final class SlackAppConfigProviderTest extends TestCase
         }
         $this->expectException(LogicException::class);
         json_encode($config);
+    }
+
+    /**
+     * 1.13.1: the configured client secret is kept as a SlackSecret, so neither a dump of the provider nor its
+     * var_dump shows it; a malformed one alone still makes the configuration the source (1.12 behaviour).
+     */
+    public function testTheConfiguredClientSecretIsNeverDumpedFromTheProvider(): void
+    {
+        $provider = $this->provider(null);
+        self::assertStringNotContainsString(Fake::CLIENT_SECRET, print_r($provider, true));
+        ob_start();
+        var_dump($provider);
+        self::assertStringNotContainsString(Fake::CLIENT_SECRET, (string) ob_get_clean());
+        self::assertSame(Fake::CLIENT_SECRET, $provider->clientSecret()?->reveal());
+
+        $malformed = (new SlackAppConfigProvider(clientSecret: 'short'))->current();
+        self::assertSame(SlackAppConfig::SOURCE_ENV, $malformed->source);
+        self::assertNull($malformed->clientSecret);
+        self::assertSame(SlackAppConfig::SOURCE_NONE, (new SlackAppConfigProvider(clientSecret: '  '))->source());
     }
 
     public function testAnUnknownSourceIsRefused(): void

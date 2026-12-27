@@ -6,12 +6,15 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Fixed](#fixed)
+  - [Security](#security)
+  - [Documentation](#documentation)
 - [[1.13.0] - 2026-12-27](#1130---2026-12-27)
   - [Added](#added)
   - [Changed](#changed)
-  - [Security](#security)
+  - [Security](#security-1)
 - [[1.12.1] - 2026-12-19](#1121---2026-12-19)
-  - [Fixed](#fixed)
+  - [Fixed](#fixed-1)
   - [Changed](#changed-1)
 - [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added-1)
@@ -25,41 +28,41 @@ All notable changes to this project are documented here. The format follows
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-5)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
   - [Changed](#changed-3)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-6)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed-2)
+  - [Fixed](#fixed-3)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-7)
   - [Changed](#changed-4)
-  - [Fixed](#fixed-3)
+  - [Fixed](#fixed-4)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
-  - [Documentation](#documentation)
+  - [Documentation](#documentation-1)
 - [[1.5.0] - 2026-11-17](#150---2026-11-17)
   - [Changed](#changed-5)
   - [Demo](#demo)
 - [[1.4.0] - 2026-11-15](#140---2026-11-15)
   - [Added (spec 237, T000b: identities per workspace, link from a click)](#added-spec-237-t000b-identities-per-workspace-link-from-a-click)
   - [Changed](#changed-6)
-  - [Security](#security-1)
+  - [Security](#security-2)
 - [[1.3.0] - 2026-11-14](#130---2026-11-14)
   - [Added (spec 237, T000a: several workspaces)](#added-spec-237-t000a-several-workspaces)
   - [Added (spec 237, T000c: message updates)](#added-spec-237-t000c-message-updates)
   - [Changed](#changed-7)
-  - [Security](#security-2)
+  - [Security](#security-3)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-4)
+  - [Fixed](#fixed-5)
   - [Changed](#changed-8)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-8)
-  - [Documentation](#documentation-1)
+  - [Documentation](#documentation-2)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
   - [Added](#added-9)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
-  - [Documentation](#documentation-2)
+  - [Documentation](#documentation-3)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
   - [Added](#added-10)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
@@ -67,6 +70,26 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Fixed
+
+- **Slack app credentials are saved all together or not at all**: a save of the Slack settings section that would
+  leave one or two of `app_id`, `client_id` and `client_secret` stored is refused. Nothing is saved, and the form
+  shows the error on each missing field (the API and import refuse the save with `InvalidSettingValueException`). A
+  blank client secret keeps the stored one; to go back to the environment, clear all three. A save that does not
+  change any of the three is not affected, so a partial set stored by 1.13.0 does not block other changes; it stays
+  "not configured" and the ingress keeps refusing the default installation's requests until it is completed or
+  cleared.
+
+### Security
+
+- The configured client secret is kept by `SlackAppConfigProvider` as a `SlackSecret` from the start, so a dump of the
+  provider (`var_dump()`, `print_r()`, VarDumper, the profiler) no longer shows it.
+
+### Documentation
+
+- The `apps.*.app_id` / `client_secret` configuration help and the `SlackAppRegistry` docblock mention that the Slack
+  settings section overrides the default app's credentials.
 
 ## [1.13.0] - 2026-12-27
 

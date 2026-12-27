@@ -16,6 +16,7 @@ settings:
         client_id_help: "OAuth-Client-ID der Slack-App (Basic Information), Ziffern.Ziffern."
         client_secret: "Client-Secret"
         client_secret_help: "OAuth-Client-Secret der Slack-App. Verschlüsselt gespeichert und nie wieder angezeigt."
+        app_credentials_partial: "Geben Sie Slack-App-ID, Client-ID und Client-Secret zusammen ein oder leeren Sie alle drei. Es wurde nichts gespeichert."
         allow_email_lookup: "„Per E-Mail finden“ erlauben"
         allow_email_lookup_help: "Sendet die E-Mail des Mitglieds an Slack (users.lookupByEmail), um seine Slack-ID zu finden. Erwähnen Sie es in Ihrer Datenschutzerklärung."
         test_connection: "Verbindung testen"

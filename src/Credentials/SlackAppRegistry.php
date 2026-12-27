@@ -16,7 +16,8 @@ use function is_string;
 /**
  * The configured apps (`nowo_slack_kit.apps`): optional app id and signing secret (environment only), and since 1.3
  * the OAuth client id and client secret of an app distributed with "Add to Slack". A signing secret missing from the
- * configuration is read from the installation store.
+ * configuration is read from the installation store. For the default app, the app id, client id and client secret
+ * saved together in the Slack settings section override the configured ones (see below).
  *
  * Since 1.13 the default app's app id, client id and client secret come from {@see SlackAppConfigProviderInterface}
  * (the Slack settings section, else the configuration, as a unit) and are resolved again on every call; the other

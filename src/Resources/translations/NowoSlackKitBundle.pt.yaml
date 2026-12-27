@@ -16,6 +16,7 @@ settings:
         client_id_help: "Client id OAuth da app do Slack (Basic Information), dígitos.dígitos."
         client_secret: "Client secret"
         client_secret_help: "Client secret OAuth da app do Slack. Guardado cifrado e nunca mais mostrado."
+        app_credentials_partial: "Introduza em conjunto o id da app do Slack, o client id e o client secret, ou limpe os três. Nada foi guardado."
         allow_email_lookup: "Permitir «Encontrar-me por e-mail»"
         allow_email_lookup_help: "Envia o e-mail do membro ao Slack (users.lookupByEmail) para encontrar o seu ID do Slack. Mencione-o no seu aviso de privacidade."
         test_connection: "Testar ligação"
