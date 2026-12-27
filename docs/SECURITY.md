@@ -37,7 +37,7 @@ Until then the code on `main` is a release candidate.
 | Replay | A captured signed request is sent again within the window, even in parallel | Atomic `symfony/lock` claim of the signature for 2 × `max_skew_seconds` (`ReplayGuard`, keyed on the signature alone); `event_id` claimed for 1 h; only expiring shared lock stores (Redis, Memcached, PDO, Doctrine DBAL, MongoDB, DynamoDB) build in production, local and session-scoped (`+advisory`, `zookeeper`) ones fail; window ≤ 300 s on `ClockInterface` |
 | Stale request | An old request replayed after the memory TTL | The timestamp window refuses it before the memory matters |
 | Forged buttons via a leaked incoming webhook | A message with buttons posted to a channel, clicked by a real user, signed by Slack | `nsk1` values MAC-signed with a key derived from `kernel.secret`, bound to the `action_id`, with expiry and optional workspace; legacy mode time-boxed by `legacy_until` |
-| Cross-workspace / cross-app click | A click from another workspace or app that only shares the URL | `team.id` must be the installation's workspace (a missing workspace id refuses every click) and `api_app_id` must match `apps.*.app_id` when set; `t` inside signed values |
+| Cross-workspace / cross-app click | A click from another workspace or app that only shares the URL | `team.id` must be the installation's workspace (a missing workspace id refuses every click) and `api_app_id` must match the app id (`apps.*.app_id`, or since 1.13 the Slack settings section; an incomplete stored set refuses) when set; `t` inside signed values |
 | Actor impersonation | Typing someone else's Slack id; a suspended account keeps acting | Actor = verified link + active account + same workspace (`ActorResolver`); handlers authorise with the actor's own access |
 | Actor spoofing through a host-resolved secret (FS-M1) | A holder of a per-destination signing secret signs a click with the installation's `team.id` and a verified member's `user.id` | Resolver-verified clicks get no actor (`requiresActor` handlers answer 403), legacy unsigned values and link confirmations are refused on them; opt-in `ingress.resolver_actors` only with a `ResolvedSigningSecret` bound to the click's workspace |
 | Id squatting | An unverified typed id blocks its owner | Claims expire after `claim_ttl` (24 h), an e-mail-proven claim releases them at once, verified links are never released |
@@ -253,8 +253,7 @@ of the code, not of the database, so the worst case is bounded.
 Env-only (read when the container is built, never from the database), and why:
 
 - **Signature and replay checks of unauthenticated requests**: `ingress.max_skew_seconds`, `max_secret_candidates`,
-  `max_body_bytes` (read before the signature is verified), `resolver_actors`, `installations.own_app_actors`,
-  `apps.<name>.app_id`.
+  `max_body_bytes` (read before the signature is verified), `resolver_actors`, `installations.own_app_actors`.
 - **Lifetimes of signed values and tokens**: `interactions.value_ttl`, `linking.claim_ttl`, `confirmation_ttl`,
   `from_click.ttl`, `installations.oauth.state_ttl`; a longer window from the database would widen replay.
 - **The unsigned legacy window**: `interactions.legacy_value_key`, `legacy_action_map`, `legacy_until`.
@@ -265,8 +264,35 @@ Env-only (read when the container is built, never from the database), and why:
 - **Wiring**: stores, resolvers, routes, prefixes, cache pools, lock factory, `runtime_settings.source`.
 
 Slack credentials: the signing secret and bot token keep their existing encrypted path (the installation store,
-`slack` Instance Settings section). `apps.<name>.client_secret` stays an `%env()%` value in 1.10 (owner question:
-serve it from encrypted storage in a later minor).
+`slack` Instance Settings section). `apps.<name>.client_secret` stayed an `%env()%` value in 1.10–1.12.
+
+### App credentials in the Slack settings section (1.13)
+
+Owner decision (via Symfony Beacon, 2026-12-27): the default app's `app_id`, `client_id` and `client_secret` may be
+stored in the Slack settings section, with the configuration as a fallback **as a unit**
+([CONFIGURATION](CONFIGURATION.md#app-credentials-in-the-slack-settings-section-113)). Controls:
+
+- **Who can change them**: whoever may save the Slack settings section, the same people who already set the bot token
+  and the signing secret (Instance Settings access checker). `app_id` was env-only in 1.10–1.12; it is now as
+  sensitive as the signing secret next to it, which that admin already controls.
+- **Write-only secret**: `client_secret` is an encrypted Instance Settings secret, rendered empty ("leave blank to
+  keep"), **never revealable** (no reveal action), never returned by `getSection()`, and audited by
+  `SettingsChangedEvent` as `{changed: true}` only (no value, hash or length). `app_id` and `client_id` are public
+  identifiers of the Slack app and are audited as `{from, to}`. The source notice of the section never quotes a
+  value.
+- **Never mixed**: any stored value means all three come from the section; an incomplete or malformed stored set is
+  "not configured" (no "Add to Slack", `isOAuthReady()` false). The ingress `api_app_id` check then **fails closed**
+  (403, reason `app_credentials`) for installations that record no app id, instead of being skipped or using the
+  configured app id. A section that cannot be read is also "not configured" (no fallback to the environment, whose
+  values may belong to another app); the warning carries the exception class only.
+- **Validated on read**: the stored `app_id` (`^A[A-Z0-9]{2,30}$`), `client_id` (`<digits>.<digits>`) and
+  `client_secret` (16-128 letters or digits) are checked again on every read, so a value written around the form
+  cannot reach the OAuth URL or the exchange.
+- **Server-side secret**: `SlackAppConfigProviderInterface::clientSecret()` returns a `SlackSecret` (redacted in
+  dumps; `json_encode()` and serialisation throw). Hosts send `reveal()` to `oauth.v2.access` only, through a client
+  that does not log request bodies or headers; **never log it, render it or return it in a response**.
+- **Worker mode**: the provider is stateless (`readonly`, Igor-clean) and reads the section on every call; the
+  configured `%env()%` values are resolved when the service is created, never compiled into the container.
 
 ## Link unfurling (1.11)
 
@@ -381,6 +407,8 @@ public inside the workspace, or limit the excerpt.
 - Authorise every handler with the actor's own access; keep handlers idempotent (Events API delivery is
   at-least-once).
 - Keep incoming-webhook URLs and per-destination signing secrets encrypted.
+- Never log, render or return `SlackAppConfigProviderInterface::clientSecret()` (1.13); use it only for the
+  `oauth.v2.access` exchange of your own OAuth flows.
 - With link unfurling, check the poster's read access in `SlackLinkUnfurlResolverInterface` for every URL and keep it
   fast (or use `ingress.async: true`).
 - Disclose what goes to Slack (DMs, e-mail lookup, link previews) in the privacy notice; export and erase the Slack columns of your

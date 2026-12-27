@@ -230,6 +230,18 @@ final class SlackSecret implements Stringable, JsonSerializable
     }
 
     /**
+     * Same as {@see self::clientSecret()}, but null for an empty or malformed value (stores and configuration, 1.13).
+     */
+    public static function tryClientSecret(#[SensitiveParameter] ?string $value): ?self
+    {
+        try {
+            return $value === null || trim($value) === '' ? null : self::clientSecret($value);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
+    /**
      * The plain value. Call it only where the value is sent or used for a MAC, never to log or display it.
      */
     public function reveal(): string

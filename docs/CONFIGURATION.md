@@ -9,6 +9,7 @@ security switches must be literal booleans (REQ-SF-006).
 - [api](#api)
 - [http_client](#http_client)
 - [apps and default_app](#apps-and-default_app)
+  - [App credentials in the Slack settings section (1.13)](#app-credentials-in-the-slack-settings-section-113)
 - [credentials](#credentials)
   - [settings_section](#settings_section)
 - [installations](#installations)
@@ -57,6 +58,8 @@ nowo_slack_kit:
             signing_secret: null      # null = from the installation store; otherwise '%env(SLACK_SIGNING_SECRET)%'
             client_id: null           # OAuth client id ("Add to Slack", 1.3)
             client_secret: null       # '%env(SLACK_CLIENT_SECRET)%' only
+            # 1.13: for default_app, app_id / client_id / client_secret are the fallback of the Slack settings section
+            # (db_then_env, as a unit): see "App credentials in the Slack settings section (1.13)"
 
     installations:                    # several workspaces (1.3, spec 237)
         binding_store: null           # service id implementing SlackInstallationBindingStoreInterface | memory (tests / demos only)
@@ -223,6 +226,50 @@ named app.
 - `signing_secret`: `null` reads it from the installation store (InstanceSettings: `slack.signing_secret`). Any other
   value must be an `%env()%` placeholder; a literal fails the build so a secret never lands in VCS.
 - `app_id`: when set, `api_app_id` of every interaction and event must equal it (403 otherwise).
+- `client_id`, `client_secret`: the OAuth client of "Add to Slack" (`client_secret` an `%env()%` placeholder only).
+- For `default_app`, `app_id`, `client_id` and `client_secret` can come from the Slack settings section instead
+  (1.13, next section).
+
+### App credentials in the Slack settings section (1.13)
+
+Owner decision (via Symfony Beacon, 2026-12-27): the Slack app credentials live in the database. The Slack settings
+section (`slack`, or the `credentials.settings_section` name; present with the `instance_settings` store or with a
+host store and `settings_section: true`) has three more fields for the **default app**:
+
+| Field | Stored as | Validation |
+| --- | --- | --- |
+| `app_id` | plain | `^A[A-Z0-9]{2,30}$` |
+| `client_id` | plain | `<digits>.<digits>` |
+| `client_secret` | encrypted secret, **write-only** (rendered empty, "leave blank to keep", never revealable) | 16-128 letters or digits |
+
+**Resolution: `db_then_env`, as a unit, never mixed.**
+
+| Section holds | Source | Result |
+| --- | --- | --- |
+| all three, well-formed | `db` | the section's three values |
+| one or two of them, or a malformed one | `db` (incomplete) | **not configured**: `isOAuthReady()` false, "Add to Slack" off (start route 404, no Twig action), host OAuth flows must not start; the ingress `api_app_id` check fails closed (403, reason `app_credentials`) for installations that record no app id. Never completed from the configuration |
+| none of them | `env` (or `none` when nothing is configured either) | `apps.<default_app>.app_id / client_id / client_secret` exactly as in 1.12 (each value on its own, as before) |
+| the section cannot be read | `none` (incomplete) | not configured, warning with the exception class only; the configuration is **not** used in its place |
+
+Other apps (`apps.<name>` other than `default_app`) always use their configured values.
+
+Read it from `Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface` (public service; default
+`SlackAppConfigProvider`):
+
+```php
+$config = $appConfig->current();          // SlackAppConfig: one read for several values
+$config->source;                          // 'db' | 'env' | 'none'
+$config->isOAuthReady();                  // app id, client id and client secret all set
+$appConfig->clientId();                   // ?string
+$appConfig->clientSecret();               // ?SlackSecret, server-side only: ->reveal() where it is sent to Slack
+```
+
+Every call reads the section again (nothing memoised, nothing compiled into the container), so a saved change applies
+to the next use in FPM and in a FrankenPHP worker (kernel reset off) without a restart. The configured `%env()%`
+values are resolved by the container when the provider is created. A host replaces the provider by aliasing the
+interface to its own service (keep it worker-safe). The section shows the active source as a notice (this section,
+the environment, not configured, incomplete, unreadable), never a value. Saving the section dispatches Instance
+Settings' `SettingsChangedEvent`: `app_id` / `client_id` as `{from, to}`, `client_secret` as `{changed: true}` only.
 
 ## credentials
 
@@ -585,7 +632,9 @@ For a fallback to another variable see [Lock DSN with a fallback](#lock-dsn-with
 environment see [Replay lock store in tests](#replay-lock-store-in-tests).
 
 With the default `instance_settings` store the bot token (`xoxb-PLACEHOLDER` in examples) and the signing secret are
-entered in the admin section and stored encrypted; no environment variable is needed.
+entered in the admin section and stored encrypted; no environment variable is needed. Since 1.13 the same holds for
+the default app's `app_id`, `client_id` and `client_secret` (`SLACK_APP_ID`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`
+become an optional fallback, see [App credentials in the Slack settings section (1.13)](#app-credentials-in-the-slack-settings-section-113)).
 
 ## Runtime settings (REQ-RUNTIME-004)
 
@@ -624,15 +673,24 @@ encrypted, or the host's `SlackInstallationStoreInterface`).
 | --- | --- | --- | --- | --- |
 | `apps.<name>.signing_secret` (`SLACK_SIGNING_SECRET`) | string | null | yes | no |
 
+**Default app credentials from the Slack settings section (1.13, `source: settings_section`).** Not served by the
+port: `SlackAppConfigProviderInterface` reads the section fields `app_id`, `client_id`, `client_secret` and falls back
+to the configuration as a unit ([details](#app-credentials-in-the-slack-settings-section-113)); other apps keep the
+configuration.
+
+| Key | Type | Default | Secret | Env-only |
+| --- | --- | --- | --- | --- |
+| `apps.<name>.app_id` | string | null | no | no |
+| `apps.<name>.client_id` | string | null | no | no |
+| `apps.<name>.client_secret` (`SLACK_CLIENT_SECRET`) | string | null | yes (encrypted in the section, `%env()%` in the configuration) | no |
+
 **Env-only (rule 6): read when the container is built, never from the database.**
 
 | Key | Type | Default | Secret | Why env-only |
 | --- | --- | --- | --- | --- |
 | `runtime_settings.source` | `config` \| `instance_settings` | `config` | no | selects the provider (wiring) |
 | `http_client` | service id | null | no | wiring of the Web API HTTP client (1.12) |
-| `default_app`, `apps.<name>.client_id` | string | `default`, null | no | app identity and wiring |
-| `apps.<name>.app_id` | string | null | no | security: every request's `api_app_id` must match |
-| `apps.<name>.client_secret` (`SLACK_CLIENT_SECRET`) | string | null | yes | OAuth credential of "Add to Slack", `%env()%` only (see owner note in SECURITY.md) |
+| `default_app` | string | `default` | no | app identity and wiring |
 | `credentials.store`, `credentials.settings_section` | string | `instance_settings`, `slack` | no | wiring of the installation store |
 | `installations.binding_store`, `actor_filter`, `oauth.enabled`, `oauth.authorizer`, `oauth.account_resolver`, `oauth.return_route` | string / bool | null / false | no | wiring and existence of routes |
 | `installations.own_app_actors` | bool | false | no | security: who may act for a click |

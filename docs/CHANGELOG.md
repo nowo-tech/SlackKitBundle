@@ -6,63 +6,107 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added](#added)
+  - [Changed](#changed)
+  - [Security](#security)
 - [[1.12.1] - 2026-12-19](#1121---2026-12-19)
   - [Fixed](#fixed)
-  - [Changed](#changed)
-- [[1.12.0] - 2026-12-19](#1120---2026-12-19)
-  - [Added](#added)
-- [[1.11.0] - 2026-12-16](#1110---2026-12-16)
-  - [Added](#added-1)
-- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
-  - [Added](#added-2)
   - [Changed](#changed-1)
-- [[1.9.0] - 2026-12-14](#190---2026-12-14)
+- [[1.12.0] - 2026-12-19](#1120---2026-12-19)
+  - [Added](#added-1)
+- [[1.11.0] - 2026-12-16](#1110---2026-12-16)
+  - [Added](#added-2)
+- [[1.10.0] - 2026-12-14](#1100---2026-12-14)
   - [Added](#added-3)
-- [[1.8.0] - 2026-12-02](#180---2026-12-02)
+  - [Changed](#changed-2)
+- [[1.9.0] - 2026-12-14](#190---2026-12-14)
   - [Added](#added-4)
+- [[1.8.0] - 2026-12-02](#180---2026-12-02)
+  - [Added](#added-5)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
   - [Fixed](#fixed-1)
-  - [Changed](#changed-2)
+  - [Changed](#changed-3)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
-  - [Added](#added-5)
+  - [Added](#added-6)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
   - [Fixed](#fixed-2)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
-  - [Added](#added-6)
-  - [Changed](#changed-3)
+  - [Added](#added-7)
+  - [Changed](#changed-4)
   - [Fixed](#fixed-3)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation)
 - [[1.5.0] - 2026-11-17](#150---2026-11-17)
-  - [Changed](#changed-4)
+  - [Changed](#changed-5)
   - [Demo](#demo)
 - [[1.4.0] - 2026-11-15](#140---2026-11-15)
   - [Added (spec 237, T000b: identities per workspace, link from a click)](#added-spec-237-t000b-identities-per-workspace-link-from-a-click)
-  - [Changed](#changed-5)
-  - [Security](#security)
+  - [Changed](#changed-6)
+  - [Security](#security-1)
 - [[1.3.0] - 2026-11-14](#130---2026-11-14)
   - [Added (spec 237, T000a: several workspaces)](#added-spec-237-t000a-several-workspaces)
   - [Added (spec 237, T000c: message updates)](#added-spec-237-t000c-message-updates)
-  - [Changed](#changed-6)
-  - [Security](#security-1)
+  - [Changed](#changed-7)
+  - [Security](#security-2)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
   - [Fixed](#fixed-4)
-  - [Changed](#changed-7)
+  - [Changed](#changed-8)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
-  - [Added](#added-7)
+  - [Added](#added-8)
   - [Documentation](#documentation-1)
 - [[1.1.0] - 2026-11-08](#110---2026-11-08)
-  - [Added](#added-8)
+  - [Added](#added-9)
 - [[1.0.1] - 2026-11-05](#101---2026-11-05)
   - [Documentation](#documentation-2)
 - [[1.0.0] - 2026-11-05](#100---2026-11-05)
-  - [Added](#added-9)
+  - [Added](#added-10)
   - [Security (REQ-SEC-004 audit, appendix FS)](#security-req-sec-004-audit-appendix-fs)
   - [Interim decisions (aligned with symfony-beacon 1.122.1)](#interim-decisions-aligned-with-symfony-beacon-11221)
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added
+
+- **Slack app credentials in the database** (owner decision via Symfony Beacon, 2026-12-27): the default app's
+  `app_id` and `client_id` (plain) and `client_secret` (encrypted, **write-only**: never echoed back, no reveal
+  action) are new fields of the Slack settings section (`slack`, or `credentials.settings_section`). They resolve
+  `db_then_env` **as a unit**: when any of the three is stored in the section, all three come from the section and an
+  incomplete set means "not configured" ("Add to Slack" off), never completed from the configuration; when none is
+  stored, `apps.<default_app>.app_id / client_id / client_secret` (the `%env()%` values) apply exactly as before. See
+  [CONFIGURATION](CONFIGURATION.md#app-credentials-in-the-slack-settings-section-113).
+- **`Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface`** (public service, default
+  `SlackAppConfigProvider`): `current(): SlackAppConfig`, `isOAuthReady()`, `source()` (`db` / `env` / `none`),
+  `clientId()` and the server-side `clientSecret(): ?SlackSecret` for host OAuth flows (e.g. a user-token OAuth).
+  Resolved on every call (nothing memoised or compiled into the container): a saved value applies to the next use in
+  FPM and in FrankenPHP worker mode without a restart. Value object `SlackAppConfig` (`source`, `appId`, `clientId`,
+  `clientSecret`, `incomplete`, `isOAuthReady()`).
+- **`SlackAppRegistry::config(string $app): SlackAppConfig`**: one read of an app's credentials; `appId()`,
+  `clientId()`, `clientSecret()` and `canInstall()` delegate to it, so "Add to Slack" (`canInstall`, the Twig action,
+  `start` and `callback`) follows a saved change without a restart and uses one snapshot per request.
+- **Source notice** in the Slack settings section: where the app credentials come from (this section, the
+  environment, not configured, incomplete or unreadable), never a value.
+- `SlackSecret::tryClientSecret()`; `SlackKitSettings::SOURCE_SETTINGS_SECTION` (`settings_section`): the source of
+  `apps.<name>.app_id`, `client_id` and `client_secret` in `SlackKitSettings::SETTINGS` (no longer env-only).
+
+### Changed
+
+- **Ingress `api_app_id` check**: for an installation that records no app id, the expected app id is the resolved
+  credentials' one (the section's when stored). While the section holds an **incomplete** set (or cannot be read) the
+  check **fails closed** (403 `App mismatch`, log reason `app_credentials`) instead of being skipped or using the
+  configured app id. Installations that record their own app id (every "Add to Slack" installation) are unaffected.
+
+- **Demo e2e**: the Playwright image of `demo/symfony8` (`make test-e2e`, `make demo-screenshots`) is aligned with
+  `@playwright/test` 1.65.1 (`mcr.microsoft.com/playwright:v1.65.1-jammy`); the settings screenshot shows the new
+  fields.
+
+### Security
+
+- The stored client secret is an Instance Settings secret: encrypted at rest, rendered empty in the form ("leave
+  blank to keep"), never revealable, and audited as `{changed: true}` in `SettingsChangedEvent::$changes` (the
+  plain `app_id` / `client_id` as `{from, to}`). A section that cannot be read never falls back to the environment
+  (the section may hold another app's credentials) and its warning carries the exception class only.
 
 ## [1.12.1] - 2026-12-19
 

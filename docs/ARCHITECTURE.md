@@ -76,7 +76,9 @@ id always comes from `SlackAccountResolverInterface`.
 
 `SlackInstallationStoreInterface` returns `SlackInstallation` (key, bot token as `SlackSecret`, team, e-mail lookup
 flag, bot user id, revocation) and app signing secrets. `InstanceSettingsInstallationStore` maps the `slack` section;
-`InMemoryInstallationStore` is for tests. `SlackAppRegistry` merges configured apps with store secrets.
+`InMemoryInstallationStore` is for tests. `SlackAppRegistry` merges configured apps with store secrets and (1.13) takes
+the default app's app id / client id / client secret from `SlackAppConfigProviderInterface` (Slack settings section,
+else configuration, as a unit).
 
 ## UI
 

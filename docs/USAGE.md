@@ -662,6 +662,13 @@ workspace id and (1.8) stores the workspace name in the read-only *Workspace nam
 installation returns it as `teamName` (null until the first successful test). Notices: *not configured* and *workspace id missing*; add your own by implementing
 `SlackSettingsNoticeProviderInterface` (autoconfigured).
 
+Since 1.13 the section also holds the default app's **Slack app id**, **Client id** and **Client secret** (encrypted,
+write-only, no reveal action), and a notice shows where those credentials come from: this section, the environment
+(configuration), not configured, incomplete or unreadable — never a value. They resolve as a unit: all three from
+the section when any is stored, else all three from `apps.<default_app>`; an incomplete stored set means "not
+configured" ([CONFIGURATION.md](CONFIGURATION.md#app-credentials-in-the-slack-settings-section-113)). *Test
+connection* is unchanged (it checks the bot token).
+
 ### A host store with the settings section (1.8)
 
 A host with its own `SlackInstallationStoreInterface` (for "Add to Slack" and several workspaces) can keep the
@@ -859,9 +866,11 @@ final class SlackBindingRepositoryContractTest extends SlackInstallationBindingS
 nowo_slack_kit:
     apps:
         default:
-            app_id: A0123456789                       # required: the grant must be for this app
+            app_id: '%env(SLACK_APP_ID)%'             # required: the grant must be for this app
             client_id: '%env(SLACK_CLIENT_ID)%'
             client_secret: '%env(SLACK_CLIENT_SECRET)%' # %env()% only
+            # 1.13: or leave the three out and enter them in the Slack settings section (needs settings_section: true
+            # with a host store); the section wins as a unit when any of them is stored there
     installations:
         binding_store: App\Slack\DoctrineSlackBindings
         oauth:
@@ -898,6 +907,37 @@ translated message (`install.refused.<reason>`: `app_mismatch`, `enterprise_inst
 `missing_scope` with the missing scopes, `invalid_grant`, `not_allowed`, `own_app_installed`); the reason code goes to
 the log only. Slack's redirect is a top-level GET from slack.com, so the session cookie must
 be sent on it (`SameSite=Lax`, Symfony's default; `Strict` makes every callback fail as "invalid or expired").
+
+#### The app credentials in your own OAuth flows (1.13)
+
+`canInstall()` and the flow read the default app's credentials through
+`Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface` on every request, so credentials saved in the
+Slack settings section apply without a restart. A host flow that needs the same OAuth client (for example a
+user-token "Sign in with Slack") injects the interface instead of reading `SLACK_CLIENT_ID` / `SLACK_CLIENT_SECRET`:
+
+```php
+use Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface;
+
+final readonly class SlackUserOAuth
+{
+    public function __construct(private SlackAppConfigProviderInterface $appConfig) {}
+
+    public function exchange(string $code, string $redirectUri): array
+    {
+        $config = $this->appConfig->current();           // one read: id and secret from the same source
+        if (!$config->isOAuthReady()) {
+            throw new SlackNotConfigured();               // db incomplete, or nothing configured
+        }
+        // Send the secret to slack.com only; never log, render or return it.
+        return $this->http->request('POST', 'https://slack.com/api/oauth.v2.access', [
+            'auth_basic' => [$config->clientId, $config->clientSecret->reveal()],
+            'body'       => ['code' => $code, 'redirect_uri' => $redirectUri],
+        ])->toArray();
+    }
+}
+```
+
+`$config->source` (`db`, `env`, `none`) tells an admin screen where the values come from.
 
 ### Own apps
 

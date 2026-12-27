@@ -343,7 +343,7 @@ final readonly class IngressController
     /**
      * The installation of the payload's workspace (and enterprise) for this app, and the app id check: an own-app
      * request must carry the installation's own Slack app id; any other request the installation's when it records one,
-     * else `apps.<name>.app_id`.
+     * else the app's (1.13: {@see SlackAppRegistry::config()}; an incomplete set in the settings section refuses).
      */
     private function checkWorkspace(string $app, mixed $teamId, mixed $apiAppId, mixed $enterpriseId = null, bool $ownApp = false): SlackInstallationKey|Response
     {
@@ -357,8 +357,16 @@ final readonly class IngressController
             return $this->text('Workspace mismatch', Response::HTTP_FORBIDDEN);
         }
         // An own-app request must carry the installation's own Slack app id (required, PZ-L5); others the installation's
-        // when it records one, else apps.<name>.app_id.
-        $appId = $ownApp ? (string) $installation->appId : $installation->appId ?? $this->apps->appId($app);
+        // when it records one, else the app's (1.13: the Slack settings section, else apps.<name>.app_id, as a unit).
+        $credentials = $ownApp || $installation->appId !== null ? null : $this->apps->config($app);
+        if ($credentials?->incomplete === true) {
+            // 1.13: the section holds part of the app credentials (or cannot be read): the app id is unknown, so the
+            // check fails closed instead of being skipped or completed from the configuration.
+            $this->logger->warning('Slack request refused: app credentials incomplete.', ['app' => $app, 'reason' => 'app_credentials']);
+
+            return $this->text('App mismatch', Response::HTTP_FORBIDDEN);
+        }
+        $appId = $ownApp ? (string) $installation->appId : $installation->appId ?? $credentials?->appId;
         if (($ownApp || $appId !== null) && $apiAppId !== $appId) {
             $this->logger->warning('Slack request refused: app mismatch.', ['app' => $app, 'reason' => 'app_id']);
 
