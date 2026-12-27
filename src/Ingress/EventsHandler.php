@@ -116,7 +116,11 @@ final readonly class EventsHandler
         }
 
         $this->store->markRevoked($key, DateTimeImmutable::createFromInterface($this->clock->now()));
-        $this->events->dispatch(new SlackInstallationRevokedEvent($key, $type, $this->bindings?->bindingsOf($key) ?? []));
-        $this->health?->revoked($installation, $type);
+        try {
+            $this->events->dispatch(new SlackInstallationRevokedEvent($key, $type, $this->bindings?->bindingsOf($key) ?? []));
+        } finally {
+            // 1.14.1 (audit ZRB-v-I1): the revocation is recorded for the credential health report even when a listener throws.
+            $this->health?->revoked($installation, $type);
+        }
     }
 }

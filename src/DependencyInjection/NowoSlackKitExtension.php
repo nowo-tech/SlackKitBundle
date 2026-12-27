@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use LogicException;
 use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Nowo\FormKitBundle\Form\CsrfOnlyFormFactory;
+use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Security\InstanceSettingsAccessCheckerInterface;
 use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
@@ -37,6 +38,7 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
 use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
+use Nowo\SlackKitBundle\Health\CredentialHealthSettingsListener;
 use Nowo\SlackKitBundle\Health\CredentialHealthStoreInterface;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
 use Nowo\SlackKitBundle\Health\NullCredentialHealthStore;
@@ -104,6 +106,7 @@ use Symfony\Component\RateLimiter\Storage\CacheStorage;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 use function array_values;
+use function class_exists;
 use function in_array;
 use function interface_exists;
 use function is_bool;
@@ -521,6 +524,16 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
+
+        if ($section !== null && class_exists(SettingsChangedEvent::class)) {
+            // 1.14.1 (audit ZRB-v-L3): new app credentials saved in the Slack section forget the client secret outcome.
+            $container->setDefinition(CredentialHealthSettingsListener::class, (new Definition(CredentialHealthSettingsListener::class, [
+                new Reference(CredentialHealthStoreInterface::class),
+                $section,
+                $config['default_app'],
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            ]))->addTag('kernel.event_listener', ['event' => SettingsChangedEvent::class])->addTag('monolog.logger', ['channel' => 'slack']));
+        }
 
         $route      = $health['manage_route'];
         $parameters = $health['manage_route_parameters'];

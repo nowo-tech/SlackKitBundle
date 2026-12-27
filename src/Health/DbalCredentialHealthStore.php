@@ -9,11 +9,13 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use Nowo\CredentialHealthContract\FailureCategory;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Psr\Log\NullLogger;
 use SensitiveParameter;
 use Throwable;
@@ -35,11 +37,12 @@ use function preg_match;
  * call is one read and no lock. A due write is a conditional `UPDATE` (the same conditions in SQL, so concurrent
  * writers stay correct) or, for a first outcome, an `INSERT` whose duplicate-key failure (a concurrent first write)
  * reads the row again. Every statement autocommits on its own; on PostgreSQL it runs in its own short transaction with
- * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), so a write never hangs a request. Failures are thrown to the
- * recorder, which logs them. Dates are Unix seconds (BIGINT) on every platform. Stateless: nothing is kept between
- * calls but the connection.
+ * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), and on MySQL / MariaDB the dedicated session's
+ * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s, so a write never hangs a request. Failures
+ * are thrown to the recorder, which logs them. Dates are Unix seconds (BIGINT) on every platform. Stateless: nothing
+ * is kept between calls but the connection.
  */
-final readonly class DbalCredentialHealthStore implements CredentialHealthStoreInterface
+final readonly class DbalCredentialHealthStore implements CredentialHealthStoreInterface, ForgettableCredentialHealthStoreInterface
 {
     /** Default table name. */
     public const DEFAULT_TABLE = 'slack_kit_credential_health';
@@ -52,6 +55,9 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
 
     /** PostgreSQL `lock_timeout` of a health write. */
     public const LOCK_TIMEOUT = '2s';
+
+    /** MySQL / MariaDB `innodb_lock_wait_timeout` (seconds) of the dedicated session, set before each write (1.14.1). */
+    public const MYSQL_LOCK_WAIT_TIMEOUT = 2;
 
     private const COLUMNS = 'credential_key, last_success_at, last_failure_at, failure_category, failure_status_class, failure_code, transport_failures, revoked_at, revoked_code';
 
@@ -231,6 +237,17 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
+     * Deletes a credential's row (1.14.1: new app credentials were saved, the old outcome no longer describes them).
+     */
+    public function forget(string $key): void
+    {
+        $connection = $this->writable();
+        if ($connection instanceof Connection) {
+            $this->statement($connection, 'DELETE FROM ' . $this->table . ' WHERE credential_key = ?', [$key], [ParameterType::STRING]);
+        }
+    }
+
+    /**
      * Every row, in one `SELECT` (in a savepoint inside a transaction of a shared connection, so a failure never
      * aborts it).
      *
@@ -288,7 +305,11 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     {
         $connection = $this->connections->get();
         if ($connection->isTransactionActive()) {
-            $this->logger->notice('Slack credential health outcome skipped: the health connection is inside a transaction (set health.connection to a connection the application does not wrap in transactions).');
+            // Once per process at notice (a configuration to fix), then at debug: never a log line per Slack call.
+            $this->logger->log(
+                $this->connections->firstSkip() ? LogLevel::NOTICE : LogLevel::DEBUG,
+                'Slack credential health outcome skipped: the health connection is inside a transaction (set health.connection to a connection the application does not wrap in transactions).',
+            );
 
             return null;
         }
@@ -341,7 +362,12 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      */
     private function atomically(Connection $connection, Closure $write): int
     {
-        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+        $platform = $connection->getDatabasePlatform();
+        if ($platform instanceof AbstractMySQLPlatform && !$this->connections->isShared()) {
+            // 1.14.1: bound the row lock wait of the dedicated session (never set on a connection shared with the host).
+            $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
+        }
+        if (!$platform instanceof PostgreSQLPlatform) {
             return $write($connection);
         }
 

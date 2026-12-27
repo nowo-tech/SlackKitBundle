@@ -7,12 +7,14 @@ namespace Nowo\SlackKitBundle\Tests\Unit\DependencyInjection;
 use Doctrine\DBAL\Connection;
 use LogicException;
 use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
+use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\SlackKitBundle\Api\SlackApiClient;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
 use Nowo\SlackKitBundle\DependencyInjection\Configuration;
 use Nowo\SlackKitBundle\DependencyInjection\NowoSlackKitExtension;
 use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
 use Nowo\SlackKitBundle\Health\CredentialHealthSchemaListener;
+use Nowo\SlackKitBundle\Health\CredentialHealthSettingsListener;
 use Nowo\SlackKitBundle\Health\CredentialHealthStoreInterface;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
 use Nowo\SlackKitBundle\Health\NullCredentialHealthStore;
@@ -103,6 +105,15 @@ final class CredentialHealthWiringTest extends TestCase
         $disabled = $this->load(['health' => ['enabled' => false]] + $oauth);
         self::assertCount(5, $disabled->getDefinition(EventsHandler::class)->getArguments());
         self::assertCount(16, $disabled->getDefinition(InstallController::class)->getArguments());
+    }
+
+    public function testTheSettingsListenerForgetsTheClientSecretOutcomeOfTheSlackSection(): void
+    {
+        $listener = $this->load([])->getDefinition(CredentialHealthSettingsListener::class);
+        self::assertSame([['event' => SettingsChangedEvent::class]], $listener->getTag('kernel.event_listener'));
+        self::assertSame(['slack', 'default'], [$listener->getArgument(1), $listener->getArgument(2)]);
+
+        self::assertFalse($this->load(['credentials' => ['store' => 'memory']], ['kernel.debug' => true, 'kernel.environment' => 'test'])->hasDefinition(CredentialHealthSettingsListener::class), 'no Slack section, no listener');
     }
 
     public function testAHostRouteWinsAndNoSectionMeansNoDefaultRoute(): void

@@ -42,16 +42,21 @@ final class HealthDatabase
     }
 
     /**
-     * A new connection, optionally with a statement hook.
+     * A new connection, optionally with a statement hook, optionally persistent (`persistent: true`, 1.14.1).
      */
-    public static function connect(?SqlHookMiddleware $hook = null): Connection
+    public static function connect(?SqlHookMiddleware $hook = null, bool $persistent = false): Connection
     {
         $configuration = new Configuration();
         if ($hook instanceof SqlHookMiddleware) {
             $configuration->setMiddlewares([$hook]);
         }
 
-        return DriverManager::getConnection(self::params(), $configuration); // @phpstan-ignore argument.type
+        $params = self::params();
+        if ($persistent) {
+            $params['persistent'] = true;
+        }
+
+        return DriverManager::getConnection($params, $configuration); // @phpstan-ignore argument.type
     }
 
     /**

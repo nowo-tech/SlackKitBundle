@@ -4,9 +4,20 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Health;
 
+use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use PDO;
 use Throwable;
+
+use function is_array;
+use function is_scalar;
+use function is_string;
+use function str_starts_with;
+use function strtolower;
+use function substr;
 
 /**
  * The connection the credential health store reads and writes on (1.14, audit ZRB-H1).
@@ -16,19 +27,32 @@ use Throwable;
  * never joins, locks for or aborts a transaction the host opened on its own connection. Holds that connection only
  * (no request state). When it cannot be built (a wrapped PDO, an in-memory SQLite database, a driver refusal) the
  * configured connection is used and the store skips writes while it is inside a transaction.
+ *
+ * 1.14.1: a persistent configured connection (`persistent: true`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host) would
+ * hand back the host's own server session, so the copied parameters are made non-persistent (primary / replica
+ * parameters too). When the configured connection is already connected, the dedicated one must report another server
+ * session id (MySQL / MariaDB `CONNECTION_ID()`, PostgreSQL `pg_backend_pid()`); if it does not, the configured
+ * connection is used under the shared rules. The parameters come from DBAL's `Connection::getParams()` (marked
+ * `@internal` by DBAL, public in DBAL 3.8 and 4; pinned by a test): no public API exposes them.
  */
 final class CredentialHealthConnection
 {
     /** The dedicated connection, once built; the configured one when it cannot be. */
     private ?Connection $resolved = null;
 
+    /** Whether a skipped write was already reported at `notice` by this process. */
+    private bool $skipReported = false;
+
     /**
      * @param Connection $configured the configured connection (`health.connection`, default the default connection)
      * @param bool $dedicated whether to open a separate session (false: `health.connection` set explicitly)
+     * @param (Closure(Connection): ?string)|null $sessionId server session id of a connection, null when unknown
+     *                                                       (default {@see self::sessionId()}; overridable in tests)
      */
     public function __construct(
         private readonly Connection $configured,
         private readonly bool $dedicated = true,
+        private readonly ?Closure $sessionId = null,
     ) {
     }
 
@@ -46,7 +70,92 @@ final class CredentialHealthConnection
     public function get(): Connection
     {
         // @igor-ignore - Process-level connection handle built once from immutable parameters; no request data.
-        return $this->resolved ??= $this->dedicated ? (self::open($this->configured) ?? $this->configured) : $this->configured;
+        return $this->resolved ??= $this->dedicated ? $this->separate() : $this->configured;
+    }
+
+    /**
+     * True the first time this process skips a write (reported at `notice`), false afterwards (`debug`).
+     */
+    public function firstSkip(): bool
+    {
+        if ($this->skipReported) {
+            return false;
+        }
+        // @igor-ignore - Process-level "already reported" flag of a configuration notice; no request data.
+        $this->skipReported = true;
+
+        return true;
+    }
+
+    /**
+     * The connection parameters with every persistence option removed (also in `primary` / `replica`).
+     *
+     * @param array<array-key, mixed> $params
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function nonPersistent(array $params): array
+    {
+        $params['persistent'] = false;
+        if (is_array($params['driverOptions'] ?? null)) {
+            unset($params['driverOptions'][PDO::ATTR_PERSISTENT]);
+        }
+        if (is_string($params['host'] ?? null) && str_starts_with(strtolower($params['host']), 'p:')) {
+            $params['host'] = substr($params['host'], 2);
+        }
+        if (is_array($params['primary'] ?? null)) {
+            $params['primary'] = self::nonPersistent($params['primary']);
+        }
+        if (is_array($params['replica'] ?? null)) {
+            foreach ($params['replica'] as $index => $replica) {
+                if (is_array($replica)) {
+                    $params['replica'][$index] = self::nonPersistent($replica);
+                }
+            }
+        }
+
+        return $params;
+    }
+
+    /**
+     * The server session id of a connection (MySQL / MariaDB `CONNECTION_ID()`, PostgreSQL `pg_backend_pid()`), null
+     * for other platforms or when it cannot be read.
+     */
+    public static function sessionId(Connection $connection): ?string
+    {
+        try {
+            $platform = $connection->getDatabasePlatform();
+            $sql      = match (true) {
+                $platform instanceof AbstractMySQLPlatform => 'SELECT CONNECTION_ID()',
+                $platform instanceof PostgreSQLPlatform    => 'SELECT pg_backend_pid()',
+                default                                    => null,
+            };
+            $id = $sql !== null ? $connection->fetchOne($sql) : null;
+        } catch (Throwable) {
+            return null;
+        }
+
+        return is_scalar($id) ? (string) $id : null;
+    }
+
+    private function separate(): Connection
+    {
+        $own = self::open($this->configured);
+        if (!$own instanceof Connection) {
+            return $this->configured;
+        }
+        // Only an already connected configured connection is compared: never open it just for the check.
+        if ($this->configured->isConnected()) {
+            $probe      = $this->sessionId ?? self::sessionId(...);
+            $configured = $probe($this->configured);
+            if ($configured !== null && $probe($own) === $configured) {
+                $own->close();
+
+                return $this->configured;
+            }
+        }
+
+        return $own;
     }
 
     /**
@@ -59,7 +168,7 @@ final class CredentialHealthConnection
 
     private static function open(Connection $configured): ?Connection
     {
-        $params = $configured->getParams();
+        $params = self::nonPersistent($configured->getParams());
         // A wrapped PDO is the same session; an in-memory SQLite database is another database per connection.
         if (isset($params['pdo']) || ($params['memory'] ?? false) === true || ($params['path'] ?? null) === ':memory:') {
             return null;

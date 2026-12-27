@@ -15,6 +15,7 @@ use Nowo\SlackKitBundle\Security\SlackSecret;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
 use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
 use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
@@ -103,23 +104,34 @@ final class CredentialHealthRaceTest extends TestCase
         self::assertNotNull($rows[0]->lastFailureAt, 'a failure after or alongside a success is never hidden by the throttle');
     }
 
-    public function testRevocationsInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(): void
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function hostConnections(): iterable
     {
-        $results = $this->race(['token_revoked', 'account_inactive', 'token_revoked', 'invalid_auth'], true);
+        yield 'host connection' => [false];
+        yield 'persistent host connection (1.14.1)' => [true];
+    }
+
+    #[DataProvider('hostConnections')]
+    public function testRevocationsInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(bool $persistent): void
+    {
+        $results = $this->race(['token_revoked', 'account_inactive', 'token_revoked', 'invalid_auth'], true, $persistent);
 
         self::assertSame(self::PROCESSES, array_sum(array_map(static fn (array $r): int => $r[2], $results)), 'every host transaction committed: ' . $this->describe($results));
-        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed write: ' . $this->describe($results));
+        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed or skipped write: ' . $this->describe($results));
         self::assertSame(1, array_sum(array_map(static fn (array $r): int => $r[0], $results)), 'exactly one event: ' . $this->describe($results));
         self::assertSame($this->hostRows(), (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . self::HOST_TABLE));
         self::assertNotNull(iterator_to_array($this->store->rows(), false)[0]->revokedAt);
     }
 
-    public function testFirstWritesInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(): void
+    #[DataProvider('hostConnections')]
+    public function testFirstWritesInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(bool $persistent): void
     {
-        $results = $this->race(['ok', 'invalid_auth', 'ok', 'ratelimited'], true);
+        $results = $this->race(['ok', 'invalid_auth', 'ok', 'ratelimited'], true, $persistent);
 
         self::assertSame(self::PROCESSES, array_sum(array_map(static fn (array $r): int => $r[2], $results)), 'every host transaction committed: ' . $this->describe($results));
-        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed write: ' . $this->describe($results));
+        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed or skipped write: ' . $this->describe($results));
         self::assertSame($this->hostRows(), (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . self::HOST_TABLE));
         self::assertCount(1, iterator_to_array($this->store->rows(), false));
     }
@@ -135,10 +147,11 @@ final class CredentialHealthRaceTest extends TestCase
     /**
      * @param list<string> $codes one per process
      * @param bool $inHostTransaction whether each process records inside its own host transaction
+     * @param bool $persistent whether the host connections are persistent
      *
      * @return list<array{int, int, int}> per process: events dispatched, store failures logged, host committed
      */
-    private function race(array $codes, bool $inHostTransaction = false): array
+    private function race(array $codes, bool $inHostTransaction = false, bool $persistent = false): array
     {
         self::assertCount(self::PROCESSES, $codes);
         $startAt   = microtime(true) + 1.5;
@@ -147,6 +160,9 @@ final class CredentialHealthRaceTest extends TestCase
             $command = [PHP_BINARY, __DIR__ . '/health-race-worker.php', $code, sprintf('%.6F', $startAt)];
             if ($inHostTransaction) {
                 $command[] = 'p' . $index;
+                if ($persistent) {
+                    $command[] = 'persistent';
+                }
             }
             $process = new Process($command);
             $process->setTimeout(self::PROCESS_TIMEOUT);
