@@ -13,8 +13,8 @@ use Nowo\CredentialHealthContract\FailureCategory;
  *
  * Implementations MUST write an outcome change (success after a failure, a failure after a success, another failure
  * category or code) at once, MUST write the same outcome at most once a minute per credential, MUST NOT run a locking
- * read before an insert, and MUST make {@see self::markRevoked()} return true for exactly one caller per transition.
- * Stateless: every call reads or writes the store.
+ * read before an insert, MUST make {@see self::markRevoked()} return true for exactly one caller per transition, and
+ * MUST NOT write inside (or abort) a transaction the host opened. Stateless: every call reads or writes the store.
  */
 interface CredentialHealthStoreInterface
 {
@@ -22,9 +22,12 @@ interface CredentialHealthStoreInterface
     public const THROTTLE_SECONDS = 60;
 
     /**
-     * Records a call that proved the credential works; clears a recorded revocation (a new token works again).
+     * Records a call that proved the credential works; clears a recorded revocation older than the call's start (a
+     * new token works again), never one recorded while the call was in flight.
+     *
+     * @param DateTimeImmutable|null $startedAt when the call started (null: $at)
      */
-    public function recordSuccess(string $key, DateTimeImmutable $at): void;
+    public function recordSuccess(string $key, DateTimeImmutable $at, ?DateTimeImmutable $startedAt = null): void;
 
     /**
      * Records a call that failed because of the credential (or transport).
@@ -36,7 +39,7 @@ interface CredentialHealthStoreInterface
 
     /**
      * Records that Slack revoked the credential. True only for the caller whose write made the transition (the
-     * credential was not already revoked); false when it already was or no outcome row exists.
+     * credential was not already revoked, or had no outcome yet); false when it already was.
      */
     public function markRevoked(string $key, string $code, DateTimeImmutable $at): bool;
 

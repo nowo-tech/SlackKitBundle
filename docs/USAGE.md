@@ -1074,7 +1074,7 @@ What it reports (kit `slack-kit`, provider `slack`, `tenantKey` always null):
 
 | Key | Kind | Source | Status from |
 | --- | --- | --- | --- |
-| `slack.client_secret.<default_app>` | client secret | `SlackAppConfigProviderInterface`: `db` (Slack settings section), `env` (configuration), `none` | `db` → ok (incomplete set → unknown), `env` → warning, `none` → unknown |
+| `slack.client_secret.<default_app>` | client secret | `SlackAppConfigProviderInterface`: `db` (Slack settings section), `env` (configuration), `none` | failing when the last "Add to Slack" exchange got `invalid_client` (until one succeeds); else `db` → ok (incomplete set → unknown), `env` → warning, `none` → unknown |
 | `slack.bot_token.<default_app>` | OAuth token | `db` when the installation store holds the instance token (an installation stored without a workspace in its key, the Slack settings section) or an outcome was recorded, else `none` | recorded outcomes; a revocation recorded by the store (`revokedAt`) also counts |
 | `slack.installation.<app>.<team>` | OAuth token | `db` | recorded outcomes; one row per workspace token used by a call (`<team>` is the workspace id in lower case) |
 
@@ -1105,9 +1105,28 @@ memoised), never the host's installation store row by row.
 
 Outcome changes are written at once; the same outcome at most once a minute per credential. `CredentialRevokedEvent`
 is dispatched only by the worker whose conditional update recorded the revocation, only when an event dispatcher is
-wired; the next success (a new token) re-arms it. `SlackInstallationUnhealthyEvent` stays as it was. The Events API
-`tokens_revoked` / `app_uninstalled` path is unchanged (`SlackInstallationRevokedEvent`, no contract event); the
+wired (a failing listener is logged, never thrown into the call). A success clears the revocation only when its call
+started after it (a call in flight when the token was revoked never hides it); the first call of a reinstalled or
+rotated token does, and re-arms the event. `SlackInstallationUnhealthyEvent` stays as it was.
+
+The Events API `app_uninstalled` / `tokens_revoked` path (with `ingress.events_enabled`) keeps dispatching
+`SlackInstallationRevokedEvent` and now also records the revocation on the installation's health row (`revoked_code`
+`app_uninstalled` / `tokens_revoked`) and dispatches `CredentialRevokedEvent` once per transition, with the same
+conditional write. The "Add to Slack" callback records the default app's client secret outcome: `invalid_client`
+(category auth) on a refusal, a success on a granted exchange; other exchange errors are not about the secret. The
 instance token's report reads the store's `revokedAt` when the store keeps it.
+
+Writes go through a dedicated DBAL session of the configured connection's database (one extra connection per worker
+process), never inside a transaction of the host ([CONCURRENCY.md](CONCURRENCY.md#credential-health-outcomes-114)).
+
+Known gaps:
+
+- The client secret is only exercised by "Add to Slack": without installs it stays at its configuration state, and an
+  install failure other than `invalid_client` (network, `invalid_code`…) is not recorded against it.
+- Rows are never pruned: an uninstalled workspace keeps its `revoked` row (and report) until the host deletes it
+  (`DELETE FROM slack_kit_credential_health WHERE credential_key = 'slack.installation.<app>.<team>'`).
+- `tenantKey` is always null: the host maps `slack.installation.<app>.<team>` (team id in lower case) to its
+  organisations through its binding store.
 
 ## Events reference
 

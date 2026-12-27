@@ -85,16 +85,22 @@ All notable changes to this project are documented here. The format follows
 - The Web API client records the outcome of each call that used a bot token (`Health\CredentialHealthRecorder`):
   `invalid_auth` / `not_authed` → auth, `token_revoked` / `account_inactive` → revoked, `token_expired` → expired,
   `ratelimited` and HTTP 429 → quota, `missing_scope` → other, no answer or HTTP 5xx → transport. Outcome changes are
-  written at once, the same outcome at most once a minute per credential (conditional update, no locking read). A
-  recording failure is logged and never breaks the call.
+  written at once, the same outcome at most once a minute per credential (plain read, decision in PHP, then a
+  conditional update or insert; no locking read). A recording failure is logged and never breaks the call.
 - `CredentialRevokedEvent` (contract) is dispatched once per transition when Slack answers `token_revoked` or
-  `account_inactive`, after the revocation is stored, when an event dispatcher is available; a working token re-arms
-  it. A single `invalid_auth` is not a revocation.
+  `account_inactive`, or sends an `app_uninstalled` / `tokens_revoked` event, after the revocation is stored, when an
+  event dispatcher is available (a failing listener is logged). A success clears the revocation only when its call
+  started after it. A single `invalid_auth` is not a revocation.
+- The "Add to Slack" callback records `invalid_client` against the default app's client secret (`failing` until an
+  exchange succeeds).
 - Table `slack_kit_credential_health` on a DBAL connection (`health.connection`, default
   `doctrine.dbal.default_connection`; without one nothing is recorded), added to the ORM schema for
-  `doctrine:migrations:diff`. Options `health.enabled`, `health.connection`, `health.table`, `health.manage_route`,
+  `doctrine:migrations:diff`. Writes use a dedicated session of the default connection's database (never a host
+  transaction; PostgreSQL `lock_timeout` 2 s); an explicit `health.connection` is used as is and skipped while in a
+  transaction. Options `health.enabled`, `health.connection`, `health.table`, `health.manage_route`,
   `health.manage_route_parameters`. See UPGRADING for the deploy order and the DDL.
-- CI: the store and process-race tests run on MySQL 8.4, MariaDB 11.4 and PostgreSQL 16 / 17, with DBAL 3 and 4.
+- CI: the store and process-race tests (including races inside overlapping host transactions) run on MySQL 8.4,
+  MariaDB 11.4 and PostgreSQL 16 / 17, with DBAL 3 and 4.
 
 ## [1.13.1] - 2026-12-27
 

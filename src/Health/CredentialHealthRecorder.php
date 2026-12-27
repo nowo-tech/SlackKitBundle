@@ -25,8 +25,12 @@ use function intdiv;
  * also records the revocation and, when this worker's write made the transition and an event dispatcher is wired,
  * dispatches {@see CredentialRevokedEvent} once. A single `invalid_auth` is a failure, never a revocation.
  *
- * Recording never breaks a call: a store failure (table not created yet, database down) is logged with the exception
- * class only and swallowed. Stateless.
+ * `app_uninstalled` / `tokens_revoked` events record the revocation the same way ({@see self::revoked()}), and the
+ * OAuth install records the default app's client secret outcome (`invalid_client`, {@see self::oauthExchange()}).
+ *
+ * Recording never breaks a call: a store failure (table not created yet, database down, a lock timeout) is logged as a
+ * warning with the exception class only, and so is a failing listener of the event. The store writes on its own
+ * session, never in the host's transaction (audit ZRB-H1). Stateless.
  */
 final readonly class CredentialHealthRecorder
 {
@@ -45,6 +49,9 @@ final readonly class CredentialHealthRecorder
     /** Codes that are clear revocation evidence: they record the revocation and dispatch the event. */
     public const REVOCATION_CODES = ['token_revoked', 'account_inactive'];
 
+    /** `oauth.v2.access` code recorded as a client secret failure. */
+    public const INVALID_CLIENT = 'invalid_client';
+
     /**
      * @param CredentialHealthStoreInterface $store outcome store
      * @param ClockInterface $clock clock
@@ -61,15 +68,17 @@ final readonly class CredentialHealthRecorder
 
     /**
      * A call with the installation's token succeeded (`ok: true`).
+     *
+     * @param DateTimeImmutable|null $startedAt when the call started (a revocation recorded later is kept; null: now)
      */
-    public function success(SlackInstallation $installation): void
+    public function success(SlackInstallation $installation, ?DateTimeImmutable $startedAt = null): void
     {
         $key = CredentialHealthKeys::ofInstallation($installation);
         if ($key === null) {
             return;
         }
         try {
-            $this->store->recordSuccess($key, $this->now());
+            $this->store->recordSuccess($key, $this->now(), $startedAt);
         } catch (Throwable $e) {
             $this->failed($e);
         }
@@ -92,7 +101,7 @@ final readonly class CredentialHealthRecorder
         $now = $this->now();
         try {
             $this->store->recordFailure($key, $category, self::statusClass($code, $httpStatus), $code, $now);
-            if (!in_array($code, self::REVOCATION_CODES, true) || !$this->store->markRevoked($key, $code, $now)) {
+            if (!in_array($code, self::REVOCATION_CODES, true)) {
                 return;
             }
         } catch (Throwable $e) {
@@ -100,17 +109,40 @@ final readonly class CredentialHealthRecorder
 
             return;
         }
-        // After the durable write, only by the worker whose conditional update made the transition.
-        $this->events?->dispatch(new CredentialRevokedEvent(
-            CredentialHealthKeys::KIT,
-            $key,
-            CredentialHealthKeys::PROVIDER,
-            CredentialKind::OAuthToken,
-            null,
-            $now,
-            FailureCategory::Revoked,
-            $code,
-        ));
+        $this->revoke($key, $code, $now);
+    }
+
+    /**
+     * Slack told the app its token is gone (`app_uninstalled`, `tokens_revoked` event): records the revocation and
+     * dispatches the event once per transition, like a `token_revoked` answer.
+     */
+    public function revoked(SlackInstallation $installation, string $code): void
+    {
+        $key = CredentialHealthKeys::ofInstallation($installation);
+        if ($key !== null) {
+            $this->revoke($key, $code, $this->now());
+        }
+    }
+
+    /**
+     * The outcome of an `oauth.v2.access` exchange with an app's client secret: null for a success, a Slack code for a
+     * refusal; only `invalid_client` is about the secret (other codes are ignored).
+     */
+    public function oauthExchange(string $app, ?string $code): void
+    {
+        if ($code !== null && $code !== self::INVALID_CLIENT) {
+            return;
+        }
+        $key = CredentialHealthKeys::clientSecret($app);
+        try {
+            if ($code === null) {
+                $this->store->recordSuccess($key, $this->now());
+            } else {
+                $this->store->recordFailure($key, FailureCategory::Auth, null, $code, $this->now());
+            }
+        } catch (Throwable $e) {
+            $this->failed($e);
+        }
     }
 
     /**
@@ -123,6 +155,37 @@ final readonly class CredentialHealthRecorder
         }
 
         return $code === 'transport_error' ? 'none' : null;
+    }
+
+    /**
+     * Records the revocation; the worker whose conditional write made the transition dispatches the event, after the
+     * durable write. A failing listener is logged (class only), never thrown into the Slack call.
+     */
+    private function revoke(string $key, string $code, DateTimeImmutable $now): void
+    {
+        try {
+            if (!$this->store->markRevoked($key, $code, $now)) {
+                return;
+            }
+        } catch (Throwable $e) {
+            $this->failed($e);
+
+            return;
+        }
+        try {
+            $this->events?->dispatch(new CredentialRevokedEvent(
+                CredentialHealthKeys::KIT,
+                $key,
+                CredentialHealthKeys::PROVIDER,
+                CredentialKind::OAuthToken,
+                null,
+                $now,
+                FailureCategory::Revoked,
+                $code,
+            ));
+        } catch (Throwable $e) {
+            $this->logger->warning('Slack credential revoked event listener failed ({exception_class}).', ['exception_class' => ExceptionClass::of($e)]);
+        }
     }
 
     private function now(): DateTimeImmutable

@@ -57,8 +57,18 @@ dependency, framework-free) and is **on by default** (`health.enabled: true`):
   collector never calls it.
 - The Web API client records the outcome of every call that used a bot token in a new table,
   `slack_kit_credential_health` (`health.table`), on the DBAL connection `health.connection` (default
-  `doctrine.dbal.default_connection`). Without doctrine/dbal or without that connection nothing is recorded and no
+  `doctrine.dbal.default_connection`). `app_uninstalled` / `tokens_revoked` events and the "Add to Slack" exchange
+  (`invalid_client`) record there too. Without doctrine/dbal or without that connection nothing is recorded and no
   table is needed (the reports keep the configuration state only).
+- **Connections**: by default the outcomes are written through a dedicated session built from the default
+  connection's parameters, so a health write never joins, locks for or aborts a transaction of yours. Count **one
+  more database connection per worker process** (PHP-FPM child, FrankenPHP / RoadRunner worker, Messenger consumer)
+  that makes Slack calls, against `max_connections` and poolers. If you set `health.connection` explicitly, that
+  connection is used as is: it must be one your code does not wrap in transactions (outcome writes are skipped,
+  logged at `notice`, while it is inside one).
+- **doctrine/dbal**: 1.14 declares `conflict: doctrine/dbal <3.8` (the store needs DBAL 3.8 / 4 APIs). A host on an
+  older DBAL cannot install 1.14 even with `health.enabled: false`: upgrade DBAL to ^3.8 or ^4 first, or stay on
+  1.13.x. Hosts without doctrine/dbal are not affected.
 
 **Deploy order** (hosts with a DBAL connection):
 
@@ -67,8 +77,8 @@ dependency, framework-free) and is **on by default** (`health.enabled: true`):
      listener adds it to the schema of the entity manager on that connection, so the diff never proposes to drop it);
    - otherwise apply the DDL below (shown with the default table name).
 2. Deploy 1.14. If the table is missing, the Slack calls still work: each failed outcome write is logged at `warning`
-   (`Slack credential health outcome could not be recorded`, exception class only) and the call goes on. Inside a
-   host transaction the write runs in a savepoint, so a failed write never aborts the host's transaction.
+   (`Slack credential health outcome could not be recorded`, exception class only) and the call goes on. The write
+   runs on its own session, so it never aborts or rolls back a transaction of yours.
 3. Roll back: 1.13.1 ignores the table; drop it when you no longer need it (`DROP TABLE slack_kit_credential_health`).
 
 MySQL 8.4 and MariaDB 11.4 (any `utf8mb4` collation: keys are lower-case ASCII), PostgreSQL 16 / 17:
@@ -85,8 +95,12 @@ CREATE TABLE slack_kit_credential_health (credential_key VARCHAR(64) NOT NULL, l
 
 Not using it: set `nowo_slack_kit.health.enabled: false` (no reporter, no writes, no table). To keep the reporter but
 the table on another connection, set `health.connection` to that DBAL connection service (a missing service then fails
-the build). The table holds no secret, no workspace name and no person: credential keys, Unix timestamps, a failure
-category, an HTTP status class and an allow-listed Slack code.
+the build; see **Connections** above). The table holds no secret, no workspace name and no person: credential keys,
+Unix timestamps, a failure category, an HTTP status class and an allow-listed Slack code.
+
+Known gaps (see [USAGE.md](USAGE.md#credential-health-114)): only `invalid_client` at "Add to Slack" is recorded against
+the client secret; rows of uninstalled workspaces are kept (revoked) until you delete them; `tenantKey` is null, so map
+`slack.installation.<app>.<team>` to your organisations by the team id through your binding store.
 
 ## To 1.13.1
 

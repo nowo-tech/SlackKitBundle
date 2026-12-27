@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Tests\Integration\Race;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Schema\Schema;
 use Nowo\SlackKitBundle\Credentials\SlackInstallation;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
@@ -29,11 +31,16 @@ use const PHP_BINARY;
 /**
  * REQ-RUNTIME-003: real races between OS processes on the credential health table (SQLite file locally; MySQL,
  * MariaDB and PostgreSQL in CI). Concurrent revocations of one token dispatch the contract event exactly once;
- * concurrent first writes of mixed outcomes end in one row and no failed write.
+ * concurrent first writes of mixed outcomes end in one row and no failed write. Audit ZRB-H1: the same races inside
+ * overlapping host transactions (each holding its own host row lock) never deadlock and never roll back a host
+ * transaction, because health writes run on the store's dedicated session.
  */
 #[CoversNothing]
 final class CredentialHealthRaceTest extends TestCase
 {
+    /** Host table of the in-transaction races. */
+    public const HOST_TABLE = 'slack_kit_health_host_test';
+
     /** Processes per race. */
     private const PROCESSES = 4;
 
@@ -58,6 +65,15 @@ final class CredentialHealthRaceTest extends TestCase
     {
         $this->connection = HealthDatabase::connect();
         $this->store      = HealthDatabase::reset($this->connection);
+        if ($this->connection->createSchemaManager()->tablesExist([self::HOST_TABLE])) {
+            $this->connection->executeStatement('DROP TABLE ' . self::HOST_TABLE);
+        }
+        $schema = new Schema();
+        $schema->createTable(self::HOST_TABLE)->addColumn('id', 'string', ['length' => 16]);
+        $schema->getTable(self::HOST_TABLE)->setPrimaryKey(['id']);
+        foreach ($this->connection->getDatabasePlatform()->getCreateTableSQL($schema->getTable(self::HOST_TABLE)) as $sql) {
+            $this->connection->executeStatement($sql);
+        }
     }
 
     protected function tearDown(): void
@@ -87,18 +103,52 @@ final class CredentialHealthRaceTest extends TestCase
         self::assertNotNull($rows[0]->lastFailureAt, 'a failure after or alongside a success is never hidden by the throttle');
     }
 
+    public function testRevocationsInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(): void
+    {
+        $results = $this->race(['token_revoked', 'account_inactive', 'token_revoked', 'invalid_auth'], true);
+
+        self::assertSame(self::PROCESSES, array_sum(array_map(static fn (array $r): int => $r[2], $results)), 'every host transaction committed: ' . $this->describe($results));
+        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed write: ' . $this->describe($results));
+        self::assertSame(1, array_sum(array_map(static fn (array $r): int => $r[0], $results)), 'exactly one event: ' . $this->describe($results));
+        self::assertSame($this->hostRows(), (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . self::HOST_TABLE));
+        self::assertNotNull(iterator_to_array($this->store->rows(), false)[0]->revokedAt);
+    }
+
+    public function testFirstWritesInsideOverlappingHostTransactionsNeverDeadlockNorRollBackTheHost(): void
+    {
+        $results = $this->race(['ok', 'invalid_auth', 'ok', 'ratelimited'], true);
+
+        self::assertSame(self::PROCESSES, array_sum(array_map(static fn (array $r): int => $r[2], $results)), 'every host transaction committed: ' . $this->describe($results));
+        self::assertSame(0, array_sum(array_map(static fn (array $r): int => $r[1], $results)), 'no failed write: ' . $this->describe($results));
+        self::assertSame($this->hostRows(), (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . self::HOST_TABLE));
+        self::assertCount(1, iterator_to_array($this->store->rows(), false));
+    }
+
+    /**
+     * Host rows the workers write (none on SQLite, one writer per file).
+     */
+    private function hostRows(): int
+    {
+        return $this->connection->getDatabasePlatform() instanceof SQLitePlatform ? 0 : self::PROCESSES;
+    }
+
     /**
      * @param list<string> $codes one per process
+     * @param bool $inHostTransaction whether each process records inside its own host transaction
      *
-     * @return list<array{int, int}> per process: events dispatched, store failures logged
+     * @return list<array{int, int, int}> per process: events dispatched, store failures logged, host committed
      */
-    private function race(array $codes): array
+    private function race(array $codes, bool $inHostTransaction = false): array
     {
         self::assertCount(self::PROCESSES, $codes);
         $startAt   = microtime(true) + 1.5;
         $processes = [];
-        foreach ($codes as $code) {
-            $process = new Process([PHP_BINARY, __DIR__ . '/health-race-worker.php', $code, sprintf('%.6F', $startAt)]);
+        foreach ($codes as $index => $code) {
+            $command = [PHP_BINARY, __DIR__ . '/health-race-worker.php', $code, sprintf('%.6F', $startAt)];
+            if ($inHostTransaction) {
+                $command[] = 'p' . $index;
+            }
+            $process = new Process($command);
             $process->setTimeout(self::PROCESS_TIMEOUT);
             $process->start();
             $processes[] = $process;
@@ -107,18 +157,18 @@ final class CredentialHealthRaceTest extends TestCase
         foreach ($processes as $process) {
             $process->wait();
             self::assertTrue($process->isSuccessful(), $process->getErrorOutput() . $process->getOutput());
-            [$events, $warnings] = explode(':', $process->getOutput()) + [1 => '0'];
-            $results[]           = [(int) $events, (int) $warnings];
+            [$events, $warnings, $committed] = explode(':', $process->getOutput()) + [1 => '0', 2 => '0'];
+            $results[]                       = [(int) $events, (int) $warnings, (int) $committed];
         }
 
         return $results;
     }
 
     /**
-     * @param list<array{int, int}> $results
+     * @param list<array{int, int, int}> $results
      */
     private function describe(array $results): string
     {
-        return implode(',', array_map(static fn (array $r): string => $r[0] . ':' . $r[1], $results));
+        return implode(',', array_map(static fn (array $r): string => $r[0] . ':' . $r[1] . ':' . $r[2], $results));
     }
 }

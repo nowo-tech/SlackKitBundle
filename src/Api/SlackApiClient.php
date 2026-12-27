@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Api;
 
+use DateTimeImmutable;
 use JsonException;
 use Nowo\SlackKitBundle\Credentials\SlackInstallation;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
@@ -260,7 +261,8 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
     private function call(SlackInstallationKey $key, string $method, array $arguments, ?SlackInstallation $installation = null, float $durationCap = PHP_FLOAT_MAX): array
     {
         $installation ??= $this->installation($key);
-        $now = $this->clock->now()->getTimestamp();
+        $startedAt = DateTimeImmutable::createFromInterface($this->clock->now());
+        $now       = $startedAt->getTimestamp();
         // Rate limits are remembered per installation (one bucket per app and workspace, spec 237 FR-018).
         $memoryKey = $installation->storageKey()->workspaceKey();
         $wait      = $this->memory->rateLimitedFor($memoryKey, $method, $now);
@@ -319,7 +321,7 @@ final readonly class SlackApiClient implements SlackApiClientInterface, SlackUse
         }
         /** @var array<string, mixed> $data */
         if (($data['ok'] ?? null) === true) {
-            $this->health?->success($installation);
+            $this->health?->success($installation, $startedAt);
 
             return $data;
         }

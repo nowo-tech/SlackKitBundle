@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Tests\Integration\Functional;
 
 use DateTimeImmutable;
+use Nowo\CredentialHealthContract\CredentialHealthReport;
+use Nowo\CredentialHealthContract\CredentialStatus;
+use Nowo\CredentialHealthContract\FailureCategory;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Event\SlackInstallationCompletedEvent;
+use Nowo\SlackKitBundle\Health\SlackCredentialHealthReporter;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Settings\SlackSettingsSectionInstallation;
 use Nowo\SlackKitBundle\Tests\Integration\Kernel\KernelTestCase;
@@ -154,6 +158,29 @@ final class InstallFlowTest extends KernelTestCase
         }
         self::assertSame([], $this->hostStore($kernel)->rows);
         self::assertSame([], $this->hostBindings($kernel)->rows);
+    }
+
+    /**
+     * Audit ZRB-L6: Slack refusing the client secret (`invalid_client`) shows on the client secret's credential health
+     * report until an exchange succeeds.
+     */
+    public function testAnInvalidClientSecretShowsInTheCredentialHealthReport(): void
+    {
+        $kernel                          = $this->bootKernel(self::CONFIG);
+        $client                          = $this->client($kernel);
+        $query                           = $this->start($client);
+        $this->fakeSlack($kernel)->oauth = $this->grant();
+        $client->request('GET', '/slack-kit/install/callback', ['code' => 'fake-code-1', 'state' => $query['state']]);
+
+        $secret = $this->clientSecretReport($kernel);
+        self::assertSame([CredentialStatus::Warning, null], [$secret->status, $secret->lastFailureAt], 'the exchange worked (secret configured through the environment)');
+        self::assertNotNull($secret->lastSuccessAt);
+
+        $query                                = $this->start($client);
+        $this->fakeSlack($kernel)->oauthError = 'invalid_client';
+        $client->request('GET', '/slack-kit/install/callback', ['code' => 'fake-code-2', 'state' => $query['state']]);
+        $secret = $this->clientSecretReport($kernel);
+        self::assertSame([CredentialStatus::Failing, FailureCategory::Auth, 'invalid_client'], [$secret->status, $secret->lastFailureCategory, $secret->lastFailureCode]);
     }
 
     /**
@@ -305,6 +332,18 @@ final class InstallFlowTest extends KernelTestCase
         $browser->disableReboot();
 
         return $browser;
+    }
+
+    private function clientSecretReport(SlackKitTestKernel $kernel): CredentialHealthReport
+    {
+        $reporter = $kernel->getContainer()->get(SlackCredentialHealthReporter::class);
+        self::assertInstanceOf(SlackCredentialHealthReporter::class, $reporter);
+        foreach ($reporter->report() as $report) {
+            if ($report->key === 'slack.client_secret.default') {
+                return $report;
+            }
+        }
+        self::fail('No client secret report.');
     }
 
     /**

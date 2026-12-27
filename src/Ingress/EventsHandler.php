@@ -11,6 +11,7 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Event\SlackEventReceivedEvent;
 use Nowo\SlackKitBundle\Event\SlackInstallationRevokedEvent;
+use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
 use Nowo\SlackKitBundle\Id\SlackEnterpriseId;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Unfurl\LinkUnfurler;
@@ -39,6 +40,8 @@ final readonly class EventsHandler
      * @param ClockInterface $clock clock
      * @param SlackInstallationBindingStoreInterface|null $bindings binding store (`installations.binding_store`)
      * @param LinkUnfurler|null $unfurler link unfurling (`ingress.link_unfurl_resolver`, 1.11); off when null
+     * @param CredentialHealthRecorder|null $health credential health recorder (1.14, `health.enabled`): records the
+     *                                              revocation and dispatches CredentialRevokedEvent once
      */
     public function __construct(
         private SlackInstallationStoreInterface $store,
@@ -46,6 +49,7 @@ final readonly class EventsHandler
         private ClockInterface $clock,
         private ?SlackInstallationBindingStoreInterface $bindings = null,
         private ?LinkUnfurler $unfurler = null,
+        private ?CredentialHealthRecorder $health = null,
     ) {
     }
 
@@ -113,5 +117,6 @@ final readonly class EventsHandler
 
         $this->store->markRevoked($key, DateTimeImmutable::createFromInterface($this->clock->now()));
         $this->events->dispatch(new SlackInstallationRevokedEvent($key, $type, $this->bindings?->bindingsOf($key) ?? []));
+        $this->health?->revoked($installation, $type);
     }
 }

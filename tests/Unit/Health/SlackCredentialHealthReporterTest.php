@@ -97,6 +97,22 @@ final class SlackCredentialHealthReporterTest extends TestCase
         self::assertSame('Slack app client secret', $report->label, 'no app id, client id or secret in the label');
     }
 
+    public function testAnInvalidClientRefusalFailsTheClientSecretUntilAnExchangeSucceeds(): void
+    {
+        $this->store->rows = [new CredentialHealthRow('slack.client_secret.default', lastSuccessAt: Fake::NOW - 100, lastFailureAt: Fake::NOW, failureCategory: 'auth', failureCode: 'invalid_client')];
+        $report            = $this->reports()['slack.client_secret.default'];
+        self::assertSame([CredentialStatus::Failing, FailureCategory::Auth, 'invalid_client', Fake::NOW, Fake::NOW - 100], [
+            $report->status, $report->lastFailureCategory, $report->lastFailureCode, $report->lastFailureAt?->getTimestamp(), $report->lastSuccessAt?->getTimestamp(),
+        ]);
+
+        $this->store->rows = [new CredentialHealthRow('slack.client_secret.default', lastSuccessAt: Fake::NOW, lastFailureAt: Fake::NOW - 100, failureCategory: 'auth', failureCode: 'invalid_client')];
+        self::assertSame(CredentialStatus::Ok, $this->reports()['slack.client_secret.default']->status, 'a later exchange worked');
+
+        $this->appConfig->config = new SlackAppConfig(SlackAppConfig::SOURCE_DB, incomplete: true);
+        $report                  = $this->reports()['slack.client_secret.default'];
+        self::assertSame([CredentialStatus::Unknown, null, null], [$report->status, $report->lastSuccessAt, $report->lastFailureAt], 'incomplete: no outcome shown');
+    }
+
     public function testTheInstanceBotTokenIsConfiguredWhenTheStoreHasItAndCarriesItsOutcomes(): void
     {
         $this->installations->save(new SlackInstallation(SlackInstallationKey::default(), SlackSecret::botToken(Fake::TOKEN)));

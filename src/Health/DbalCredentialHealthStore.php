@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Health;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use Nowo\CredentialHealthContract\FailureCategory;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use SensitiveParameter;
 use Throwable;
 
@@ -21,12 +25,19 @@ use function preg_match;
 /**
  * The DBAL outcome store (1.14): one row per credential in its own table (default `slack_kit_credential_health`).
  *
- * Writes (REQ-RUNTIME-003, MySQL / MariaDB rule): a conditional `UPDATE` first (the same outcome only when the stored
- * one is a minute old, an outcome change always); when it moves nothing, a plain non-locking `SELECT` tells a throttled
- * write (row present: done) from a first write, which inserts; a concurrent first insert (duplicate key) falls back to
- * the same conditional `UPDATE`. Inside an open transaction each statement runs in a savepoint rolled back on failure,
- * so a failed statement never aborts the caller's PostgreSQL transaction. Dates are Unix seconds (BIGINT) on every
- * platform. Stateless: nothing is kept between calls.
+ * Connection (audit ZRB-H1): a dedicated session on the configured connection's database ({@see CredentialHealthConnection}),
+ * so health writes never join, lock for or abort a transaction of the host. With an explicit `health.connection` (or
+ * when no dedicated session can be built) the configured connection is shared: writes are skipped while it is inside a
+ * transaction, and the report's read runs in a savepoint.
+ *
+ * Writes (REQ-RUNTIME-003, MySQL / MariaDB rule): a plain non-locking `SELECT` of the row first; PHP decides whether a
+ * write is due (the same outcome only when the stored one is a minute old, an outcome change always), so a throttled
+ * call is one read and no lock. A due write is a conditional `UPDATE` (the same conditions in SQL, so concurrent
+ * writers stay correct) or, for a first outcome, an `INSERT` whose duplicate-key failure (a concurrent first write)
+ * reads the row again. Every statement autocommits on its own; on PostgreSQL it runs in its own short transaction with
+ * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), so a write never hangs a request. Failures are thrown to the
+ * recorder, which logs them. Dates are Unix seconds (BIGINT) on every platform. Stateless: nothing is kept between
+ * calls but the connection.
  */
 final readonly class DbalCredentialHealthStore implements CredentialHealthStoreInterface
 {
@@ -36,22 +47,43 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     /** Table name format (`health.table`). */
     public const TABLE_PATTERN = '/^[a-z][a-z0-9_]{0,62}$/';
 
-    /** Savepoint name of the bundle's statements inside a caller's transaction. */
+    /** Savepoint name of the report's read inside a transaction of a shared connection. */
     public const SAVEPOINT = 'nowo_slack_kit_health';
 
+    /** PostgreSQL `lock_timeout` of a health write. */
+    public const LOCK_TIMEOUT = '2s';
+
+    private const COLUMNS = 'credential_key, last_success_at, last_failure_at, failure_category, failure_status_class, failure_code, transport_failures, revoked_at, revoked_code';
+
+    private CredentialHealthConnection $connections;
+
     /**
-     * @param Connection $connection DBAL connection of the table (`health.connection`)
+     * @param Connection $connection DBAL connection of the table (`health.connection`, default the default connection)
      * @param string $table table name (`health.table`)
+     * @param bool $dedicated whether to write on a dedicated session of that connection's database (false when
+     *                        `health.connection` is set explicitly: that connection is used as is)
+     * @param LoggerInterface $logger PSR-3 logger (skipped writes)
      *
      * @throws InvalidArgumentException when the table name is malformed
      */
     public function __construct(
-        private Connection $connection,
+        Connection $connection,
         private string $table = self::DEFAULT_TABLE,
+        bool $dedicated = false,
+        private LoggerInterface $logger = new NullLogger(),
     ) {
         if (preg_match(self::TABLE_PATTERN, $table) !== 1) {
             throw new InvalidArgumentException('Invalid Slack Kit credential health table name.');
         }
+        $this->connections = new CredentialHealthConnection($connection, $dedicated);
+    }
+
+    /**
+     * The connection holder (the configured connection and the session the store uses).
+     */
+    public function connections(): CredentialHealthConnection
+    {
+        return $this->connections;
     }
 
     /**
@@ -85,19 +117,42 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
-     * Writes the success at once after a failure or a revocation, else at most once a minute.
+     * Writes the success at once after a failure, or after a revocation older than the call; else at most once a minute.
+     * A success clears the revocation only when its call started after it (audit ZRB-L3): a call in flight when the
+     * token was revoked never hides the revocation. A reinstall or a rotation is covered by the first call of the new
+     * token, which starts after the revocation.
      */
-    public function recordSuccess(string $key, DateTimeImmutable $at): void
+    public function recordSuccess(string $key, DateTimeImmutable $at, ?DateTimeImmutable $startedAt = null): void
     {
-        $now = $at->getTimestamp();
-        $this->upsert(
-            'UPDATE ' . $this->table . ' SET last_success_at = ?, transport_failures = 0, revoked_at = NULL, revoked_code = NULL, updated_at = ?'
+        $connection = $this->writable();
+        if (!$connection instanceof Connection) {
+            return;
+        }
+        $now     = $at->getTimestamp();
+        $started = ($startedAt ?? $at)->getTimestamp();
+        $row     = $this->find($connection, $key);
+        if (!$row instanceof CredentialHealthRow) {
+            if ($this->insert($connection, ['credential_key' => $key, 'last_success_at' => $now, 'transport_failures' => 0, 'updated_at' => $now])) {
+                return;
+            }
+            $row = $this->find($connection, $key);
+        }
+        if ($row instanceof CredentialHealthRow && !self::successDue($row, $now, $started)) {
+            return;
+        }
+        // revoked_code is assigned before revoked_at: MySQL evaluates SET assignments left to right.
+        $this->statement(
+            $connection,
+            'UPDATE ' . $this->table . ' SET last_success_at = ?, transport_failures = 0,'
+            . ' revoked_code = CASE WHEN revoked_at < ? THEN NULL ELSE revoked_code END,'
+            . ' revoked_at = CASE WHEN revoked_at < ? THEN NULL ELSE revoked_at END, updated_at = ?'
             . ' WHERE credential_key = ? AND (last_success_at IS NULL OR last_success_at <= ?'
-            . ' OR (last_failure_at IS NOT NULL AND last_failure_at >= last_success_at) OR revoked_at IS NOT NULL)',
-            [$now, $now, $key, $now - self::THROTTLE_SECONDS],
-            [ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::STRING, ParameterType::INTEGER],
-            ['credential_key' => $key, 'last_success_at' => $now, 'transport_failures' => 0, 'updated_at' => $now],
-            $key,
+            . ' OR (last_failure_at IS NOT NULL AND last_failure_at >= last_success_at) OR revoked_at < ?)',
+            [$now, $started, $started, $now, $key, $now - self::THROTTLE_SECONDS, $started],
+            [
+                ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::STRING,
+                ParameterType::INTEGER, ParameterType::INTEGER,
+            ],
         );
     }
 
@@ -106,9 +161,33 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      */
     public function recordFailure(string $key, FailureCategory $category, ?string $statusClass, #[SensitiveParameter] ?string $code, DateTimeImmutable $at): void
     {
+        $connection = $this->writable();
+        if (!$connection instanceof Connection) {
+            return;
+        }
         $now       = $at->getTimestamp();
         $transport = $category === FailureCategory::Transport ? 1 : 0;
-        $this->upsert(
+        $row       = $this->find($connection, $key);
+        if (!$row instanceof CredentialHealthRow) {
+            $inserted = $this->insert($connection, [
+                'credential_key'       => $key,
+                'last_failure_at'      => $now,
+                'failure_category'     => $category->value,
+                'failure_status_class' => $statusClass,
+                'failure_code'         => $code,
+                'transport_failures'   => $transport,
+                'updated_at'           => $now,
+            ]);
+            if ($inserted) {
+                return;
+            }
+            $row = $this->find($connection, $key);
+        }
+        if ($row instanceof CredentialHealthRow && !self::failureDue($row, $category, $code, $now)) {
+            return;
+        }
+        $this->statement(
+            $connection,
             'UPDATE ' . $this->table . ' SET last_failure_at = ?, failure_category = ?, failure_status_class = ?, failure_code = ?,'
             . ' transport_failures = transport_failures * ? + ?, updated_at = ?'
             . ' WHERE credential_key = ? AND (last_failure_at IS NULL OR last_failure_at <= ?'
@@ -120,27 +199,31 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
                 ParameterType::INTEGER, ParameterType::INTEGER, ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING,
                 ParameterType::STRING, ParameterType::STRING,
             ],
-            [
-                'credential_key'       => $key,
-                'last_failure_at'      => $now,
-                'failure_category'     => $category->value,
-                'failure_status_class' => $statusClass,
-                'failure_code'         => $code,
-                'transport_failures'   => $transport,
-                'updated_at'           => $now,
-            ],
-            $key,
         );
     }
 
     /**
-     * Sets the revocation when none is recorded: true for the one caller whose update moved the row.
+     * Sets the revocation when none is recorded (inserting the row when the credential has no outcome yet): true for
+     * the one caller whose write made the transition.
      */
     public function markRevoked(string $key, #[SensitiveParameter] string $code, DateTimeImmutable $at): bool
     {
+        $connection = $this->writable();
+        if (!$connection instanceof Connection) {
+            return false;
+        }
         $now = $at->getTimestamp();
+        $row = $this->find($connection, $key);
+        if ($row instanceof CredentialHealthRow && $row->revokedAt !== null) {
+            return false;
+        }
+        if (!$row instanceof CredentialHealthRow
+            && $this->insert($connection, ['credential_key' => $key, 'transport_failures' => 0, 'revoked_at' => $now, 'revoked_code' => $code, 'updated_at' => $now])) {
+            return true;
+        }
 
-        return $this->write(
+        return $this->statement(
+            $connection,
             'UPDATE ' . $this->table . ' SET revoked_at = ?, revoked_code = ?, updated_at = ? WHERE credential_key = ? AND revoked_at IS NULL',
             [$now, $code, $now, $key],
             [ParameterType::INTEGER, ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING],
@@ -148,114 +231,143 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
-     * Every row, in one `SELECT`.
+     * Every row, in one `SELECT` (in a savepoint inside a transaction of a shared connection, so a failure never
+     * aborts it).
      *
      * @return iterable<CredentialHealthRow>
      */
     public function rows(): iterable
     {
-        $result = $this->connection->executeQuery(
-            'SELECT credential_key, last_success_at, last_failure_at, failure_category, failure_status_class, failure_code, transport_failures, revoked_at, revoked_code FROM ' . $this->table . ' ORDER BY credential_key',
-        );
-        while (($row = $result->fetchAssociative()) !== false) {
-            yield new CredentialHealthRow(
-                self::text($row['credential_key'] ?? null) ?? '',
-                self::int($row['last_success_at'] ?? null),
-                self::int($row['last_failure_at'] ?? null),
-                self::text($row['failure_category'] ?? null),
-                self::text($row['failure_status_class'] ?? null),
-                self::text($row['failure_code'] ?? null),
-                self::int($row['transport_failures'] ?? null) ?? 0,
-                self::int($row['revoked_at'] ?? null),
-                self::text($row['revoked_code'] ?? null),
-            );
-        }
-    }
+        $connection = $this->connections->get();
+        $sql        = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
+        if (!$connection->isTransactionActive()) {
+            $rows = $connection->fetchAllAssociative($sql);
+        } else {
+            $connection->createSavepoint(self::SAVEPOINT);
+            try {
+                $rows = $connection->fetchAllAssociative($sql);
+            } catch (Throwable $failure) {
+                $connection->rollbackSavepoint(self::SAVEPOINT);
 
-    /**
-     * The conditional update; on no change a plain read, and the insert of a first outcome.
-     *
-     * @param list<int|string|null> $params
-     * @param list<ParameterType> $types
-     * @param array<string, int|string|null> $row
-     */
-    private function upsert(string $update, #[SensitiveParameter] array $params, array $types, #[SensitiveParameter] array $row, string $key): void
-    {
-        if ($this->write($update, $params, $types) > 0) {
-            return;
-        }
-        // Not a locking read: a throttled write (the row is there) costs no write at all.
-        if ($this->connection->fetchOne('SELECT 1 FROM ' . $this->table . ' WHERE credential_key = ?', [$key]) !== false) {
-            return;
-        }
-        if ($this->insertOnce($row)) {
-            return;
-        }
-        // A concurrent first write inserted the row: apply this outcome with the same conditions.
-        $this->write($update, $params, $types);
-    }
-
-    /**
-     * One statement, in a savepoint when a transaction is open.
-     *
-     * @param list<int|string|null> $params
-     * @param list<ParameterType> $types
-     */
-    private function write(string $sql, #[SensitiveParameter] array $params, array $types): int
-    {
-        if (!$this->connection->isTransactionActive()) {
-            return (int) $this->connection->executeStatement($sql, $params, $types);
-        }
-        $this->connection->createSavepoint(self::SAVEPOINT);
-        try {
-            $count = (int) $this->connection->executeStatement($sql, $params, $types);
-        } catch (Throwable $failure) {
-            $this->rollbackSavepoint();
-
-            throw $failure;
-        }
-        $this->connection->releaseSavepoint(self::SAVEPOINT);
-
-        return $count;
-    }
-
-    /**
-     * Inserts the first row; false when a concurrent writer inserted it first (duplicate key).
-     *
-     * @param array<string, int|string|null> $row
-     */
-    private function insertOnce(#[SensitiveParameter] array $row): bool
-    {
-        $nested = $this->connection->isTransactionActive();
-        if ($nested) {
-            $this->connection->createSavepoint(self::SAVEPOINT);
-        }
-        try {
-            $this->connection->insert($this->table, $row);
-        } catch (Throwable $failure) {
-            if ($nested) {
-                $this->rollbackSavepoint();
-            }
-            if (!$failure instanceof UniqueConstraintViolationException) {
                 throw $failure;
             }
-
-            return false;
+            $connection->releaseSavepoint(self::SAVEPOINT);
         }
-        if ($nested) {
-            $this->connection->releaseSavepoint(self::SAVEPOINT);
+        foreach ($rows as $row) {
+            yield self::row($row);
+        }
+    }
+
+    /**
+     * Whether a success must be written over the stored row.
+     */
+    public static function successDue(CredentialHealthRow $row, int $now, int $startedAt): bool
+    {
+        return $row->lastSuccessAt === null
+            || $row->lastSuccessAt <= $now - self::THROTTLE_SECONDS
+            || ($row->lastFailureAt !== null && $row->lastFailureAt >= $row->lastSuccessAt)
+            || ($row->revokedAt !== null && $row->revokedAt < $startedAt);
+    }
+
+    /**
+     * Whether a failure must be written over the stored row.
+     */
+    public static function failureDue(CredentialHealthRow $row, FailureCategory $category, #[SensitiveParameter] ?string $code, int $now): bool
+    {
+        return $row->lastFailureAt === null
+            || $row->lastFailureAt <= $now - self::THROTTLE_SECONDS
+            || ($row->lastSuccessAt !== null && $row->lastSuccessAt > $row->lastFailureAt)
+            || $row->failureCategory !== $category->value
+            || ($row->failureCode ?? '') !== ($code ?? '');
+    }
+
+    /**
+     * The connection to write on, or null (logged) when it is shared with the host and inside a transaction.
+     */
+    private function writable(): ?Connection
+    {
+        $connection = $this->connections->get();
+        if ($connection->isTransactionActive()) {
+            $this->logger->notice('Slack credential health outcome skipped: the health connection is inside a transaction (set health.connection to a connection the application does not wrap in transactions).');
+
+            return null;
+        }
+
+        return $connection;
+    }
+
+    /**
+     * The stored row of a credential, by a plain (non-locking) read.
+     */
+    private function find(Connection $connection, string $key): ?CredentialHealthRow
+    {
+        $row = $connection->fetchAssociative('SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' WHERE credential_key = ?', [$key], [ParameterType::STRING]);
+
+        return $row !== false ? self::row($row) : null;
+    }
+
+    /**
+     * Inserts a first row; false when a concurrent writer inserted it first (duplicate key).
+     *
+     * @param array<string, int|string|null> $row
+     */
+    private function insert(Connection $connection, #[SensitiveParameter] array $row): bool
+    {
+        $table = $this->table;
+        try {
+            $this->atomically($connection, static fn (Connection $c): int => (int) $c->insert($table, $row));
+        } catch (UniqueConstraintViolationException) {
+            return false;
         }
 
         return true;
     }
 
-    private function rollbackSavepoint(): void
+    /**
+     * One write statement; the number of rows it changed.
+     *
+     * @param list<int|string|null> $params
+     * @param list<ParameterType> $types
+     */
+    private function statement(Connection $connection, string $sql, #[SensitiveParameter] array $params, array $types): int
     {
-        try {
-            $this->connection->rollbackSavepoint(self::SAVEPOINT);
-        } catch (Throwable) {
-            // MySQL / MariaDB drop the savepoint on a deadlock: the original failure is what the caller needs.
+        return $this->atomically($connection, static fn (Connection $c): int => (int) $c->executeStatement($sql, $params, $types));
+    }
+
+    /**
+     * Runs a write on its own: autocommit, or on PostgreSQL a short transaction with `SET LOCAL lock_timeout`.
+     *
+     * @param Closure(Connection): int $write
+     */
+    private function atomically(Connection $connection, Closure $write): int
+    {
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            return $write($connection);
         }
+
+        return $connection->transactional(static function (Connection $c) use ($write): int {
+            $c->executeStatement("SET LOCAL lock_timeout = '" . self::LOCK_TIMEOUT . "'");
+
+            return $write($c);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private static function row(array $row): CredentialHealthRow
+    {
+        return new CredentialHealthRow(
+            self::text($row['credential_key'] ?? null) ?? '',
+            self::int($row['last_success_at'] ?? null),
+            self::int($row['last_failure_at'] ?? null),
+            self::text($row['failure_category'] ?? null),
+            self::text($row['failure_status_class'] ?? null),
+            self::text($row['failure_code'] ?? null),
+            self::int($row['transport_failures'] ?? null) ?? 0,
+            self::int($row['revoked_at'] ?? null),
+            self::text($row['revoked_code'] ?? null),
+        );
     }
 
     private static function int(mixed $value): ?int

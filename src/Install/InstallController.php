@@ -17,6 +17,7 @@ use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
 use Nowo\SlackKitBundle\Credentials\SlackOwnerScope;
 use Nowo\SlackKitBundle\Event\SlackInstallationCompletedEvent;
+use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Linking\SlackAccountResolverInterface;
 use Nowo\SlackKitBundle\Security\SlackSecret;
@@ -84,6 +85,8 @@ final readonly class InstallController
      * @param EventDispatcherInterface|null $events dispatcher of {@see SlackInstallationCompletedEvent}
      * @param TranslatorInterface|null $translator translator of the flash messages
      * @param LoggerInterface $logger PSR-3 logger (reason codes only)
+     * @param CredentialHealthRecorder|null $health credential health recorder (1.14): the client secret outcome
+     *                                              (`invalid_client`) of the exchange
      */
     public function __construct(
         private SlackAppRegistry $apps,
@@ -102,6 +105,7 @@ final readonly class InstallController
         private ?EventDispatcherInterface $events = null,
         private ?TranslatorInterface $translator = null,
         private LoggerInterface $logger = new NullLogger(),
+        private ?CredentialHealthRecorder $health = null,
     ) {
     }
 
@@ -185,10 +189,12 @@ final readonly class InstallController
                 throw new InvalidArgumentException('Missing code or client credentials.');
             }
             $grant = $this->oauth->exchange(new SlackOAuthExchange($credentials->clientId, $credentials->clientSecret, $code, $this->redirectUri()));
+            $this->health?->oauthExchange($app, null);
         } catch (InvalidArgumentException) {
             return $this->back($request, $back, 'error', 'install.flash.failed', ['%error%' => 'invalid_request'], $this->translator);
         } catch (SlackApiException $e) {
             $this->logger->warning('Slack install failed.', ['app' => $app, 'error' => $e->errorCode]);
+            $this->health?->oauthExchange($app, $e->errorCode);
 
             return $this->back($request, $back, 'error', 'install.flash.failed', ['%error%' => $e->errorCode], $this->translator);
         }

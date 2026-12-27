@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Tests\Unit\Ingress;
 
 use DateTimeImmutable;
+use Nowo\CredentialHealthContract\CredentialRevokedEvent;
 use Nowo\SlackKitBundle\Credentials\InMemoryInstallationBindingStore;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationBinding;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
@@ -12,6 +13,7 @@ use Nowo\SlackKitBundle\Credentials\SlackOwnerScope;
 use Nowo\SlackKitBundle\Event\SlackEventReceivedEvent;
 use Nowo\SlackKitBundle\Event\SlackInstallationRevokedEvent;
 use Nowo\SlackKitBundle\Event\SlackInteractionReceivedEvent;
+use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
 use Nowo\SlackKitBundle\Id\SlackTeamId;
 use Nowo\SlackKitBundle\Id\SlackUserId;
 use Nowo\SlackKitBundle\Ingress\EventsHandler;
@@ -23,8 +25,11 @@ use Nowo\SlackKitBundle\Linking\SlackLink;
 use Nowo\SlackKitBundle\Tests\Support\Fake;
 use Nowo\SlackKitBundle\Tests\Support\Ingress;
 use Nowo\SlackKitBundle\Tests\Support\RecordingDispatcher;
+use Nowo\SlackKitBundle\Tests\Support\RecordingHealthStore;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
+
+use function strtolower;
 
 /**
  * Spec 237 T000a: several workspaces behind one app. A request from workspace A never acts as, reads for or answers
@@ -315,7 +320,8 @@ final class MultiWorkspaceIngressTest extends TestCase
         $bindings->bind(new SlackInstallationBinding($other, new SlackOwnerScope('organization', 'org-2')));
         $bindings->bind(new SlackInstallationBinding(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::TEAM)), new SlackOwnerScope('organization', 'org-3')));
         $events  = new RecordingDispatcher();
-        $handler = new EventsHandler($ingress->store, $events, $ingress->clock, $bindings);
+        $health  = new RecordingHealthStore();
+        $handler = new EventsHandler($ingress->store, $events, $ingress->clock, $bindings, null, new CredentialHealthRecorder($health, $ingress->clock, $events));
 
         $handler->handle('default', ['team_id' => Fake::OTHER_TEAM, 'event_id' => 'Ev1', 'event_time' => Fake::NOW, 'event' => ['type' => 'app_uninstalled']]);
         $handler->handle('default', ['team_id' => Fake::OTHER_TEAM, 'event_id' => 'Ev2', 'event_time' => Fake::NOW, 'event' => ['type' => 'tokens_revoked', 'tokens' => ['bot' => ['U0000000B']]]]);
@@ -328,6 +334,11 @@ final class MultiWorkspaceIngressTest extends TestCase
         self::assertTrue($ingress->store->find($other)?->isRevoked());
         self::assertFalse($ingress->store->find(new SlackInstallationKey('default', SlackTeamId::fromString(Fake::TEAM)))?->isRevoked(), 'the other workspace keeps working');
         self::assertCount(2, $events->of(SlackEventReceivedEvent::class));
+        // Audit ZRB-M2: the credential health row is revoked and the contract event dispatched once, too.
+        self::assertSame([['revoke', 'slack.installation.default.' . strtolower(Fake::OTHER_TEAM), 'app_uninstalled']], $health->calls);
+        $credentialEvents = $events->of(CredentialRevokedEvent::class);
+        self::assertCount(1, $credentialEvents);
+        self::assertSame('app_uninstalled', $credentialEvents[0]->code);
 
         // Afterwards a click from the revoked workspace is refused.
         $response = $ingress->controller->interactions($this->click($ingress, Fake::OTHER_TEAM, Fake::OTHER_USER));

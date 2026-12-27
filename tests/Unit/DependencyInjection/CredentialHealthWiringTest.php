@@ -17,6 +17,8 @@ use Nowo\SlackKitBundle\Health\CredentialHealthStoreInterface;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
 use Nowo\SlackKitBundle\Health\NullCredentialHealthStore;
 use Nowo\SlackKitBundle\Health\SlackCredentialHealthReporter;
+use Nowo\SlackKitBundle\Ingress\EventsHandler;
+use Nowo\SlackKitBundle\Install\InstallController;
 use Nowo\SlackKitBundle\NowoSlackKitBundle;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +31,7 @@ use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBa
 use Symfony\Component\DependencyInjection\Reference;
 
 use function array_map;
+use function is_array;
 
 /**
  * 1.14: the credential health configuration, store choice, recorder and reporter wiring.
@@ -86,6 +89,22 @@ final class CredentialHealthWiringTest extends TestCase
         self::assertFalse($container->getParameter(CredentialHealthStorePass::EXPLICIT_PARAMETER));
     }
 
+    public function testRevocationEventsAndTheOAuthExchangeFeedTheRecorder(): void
+    {
+        $oauth = [
+            'apps'          => ['default' => ['app_id' => 'A00000000', 'client_id' => '1111111111.2222222222', 'client_secret' => '%env(SLACK_CLIENT_SECRET)%']],
+            'credentials'   => ['store' => 'app.slack_store'],
+            'installations' => ['binding_store' => 'app.bindings', 'oauth' => ['enabled' => true, 'authorizer' => 'app.authorizer', 'account_resolver' => 'app.accounts']],
+        ];
+        $container = $this->load($oauth);
+        self::assertEquals(new Reference(CredentialHealthRecorder::class), $container->getDefinition(EventsHandler::class)->getArgument(5));
+        self::assertEquals(new Reference(CredentialHealthRecorder::class), $container->getDefinition(InstallController::class)->getArgument(16));
+
+        $disabled = $this->load(['health' => ['enabled' => false]] + $oauth);
+        self::assertCount(5, $disabled->getDefinition(EventsHandler::class)->getArguments());
+        self::assertCount(16, $disabled->getDefinition(InstallController::class)->getArguments());
+    }
+
     public function testAHostRouteWinsAndNoSectionMeansNoDefaultRoute(): void
     {
         $custom = $this->load(['health' => ['manage_route' => 'admin_integrations', 'manage_route_parameters' => ['tab' => 'slack', 'page' => 2]]]);
@@ -127,6 +146,7 @@ final class CredentialHealthWiringTest extends TestCase
         self::assertSame(DbalCredentialHealthStore::class, (string) $container->getAlias(CredentialHealthStoreInterface::class));
         self::assertEquals(new Reference('doctrine.dbal.default_connection'), $container->getDefinition(DbalCredentialHealthStore::class)->getArgument(0));
         self::assertSame('slack_kit_credential_health', $container->getDefinition(DbalCredentialHealthStore::class)->getArgument(1));
+        self::assertTrue($container->getDefinition(DbalCredentialHealthStore::class)->getArgument(2), 'default connection: a dedicated session (audit ZRB-H1)');
         $listener = $container->getDefinition(CredentialHealthStorePass::SCHEMA_LISTENER);
         self::assertSame(CredentialHealthSchemaListener::class, $listener->getClass());
         self::assertSame([['event' => 'postGenerateSchema']], $listener->getTag('doctrine.event_listener'));
@@ -142,6 +162,7 @@ final class CredentialHealthWiringTest extends TestCase
         self::assertTrue($container->getParameter(CredentialHealthStorePass::EXPLICIT_PARAMETER));
         self::assertEquals(new Reference('doctrine.dbal.health_connection'), $container->getDefinition(DbalCredentialHealthStore::class)->getArgument(0));
         self::assertSame('app_slack_health', $container->getDefinition(DbalCredentialHealthStore::class)->getArgument(1));
+        self::assertFalse($container->getDefinition(DbalCredentialHealthStore::class)->getArgument(2), 'an explicit connection is used as is');
         self::assertFalse($container->hasDefinition(CredentialHealthStorePass::SCHEMA_LISTENER));
     }
 
@@ -190,7 +211,8 @@ final class CredentialHealthWiringTest extends TestCase
         $container = new ContainerBuilder(new EnvPlaceholderParameterBag(['kernel.secret' => 'test-secret-not-real'] + $params));
         $extension = new NowoSlackKitExtension();
         $container->registerExtension($extension);
-        $extension->load([$config], $container);
+        $resolved = $container->getParameterBag()->resolveValue($config); // %env()% placeholders, as the kernel does
+        $extension->load([is_array($resolved) ? $resolved : []], $container);
 
         return $container;
     }

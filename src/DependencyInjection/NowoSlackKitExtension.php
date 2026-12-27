@@ -198,8 +198,16 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $this->registerInteractions($container, $config);
         $ingress = $this->registerIngress($container, $config, $bindings);
         $this->registerLinking($container, $config);
-        $clickLink      = $this->registerClickLinking($container, $config);
-        $install        = $this->registerInstall($container, $config, $instanceSettings, $bindings);
+        $clickLink = $this->registerClickLinking($container, $config);
+        $install   = $this->registerInstall($container, $config, $instanceSettings, $bindings);
+        if ($health) {
+            // 1.14 (audit ZRB-M2, L6): revocation events and the OAuth exchange feed the credential health recorder.
+            foreach ([EventsHandler::class => 5, InstallController::class => 16] as $service => $index) {
+                if ($container->hasDefinition($service)) {
+                    $container->getDefinition($service)->setArgument($index, new Reference(CredentialHealthRecorder::class));
+                }
+            }
+        }
         $testConnection = ($instanceSettings || $hostSection) && $config['test_connection']['enabled'];
         $this->registerSettings($container, $config, $instanceSettings || $hostSection, $testConnection, $ingress['enabled'] ? IngressController::INTERACTIONS_ROUTE : null, $hostSection);
 
@@ -498,10 +506,14 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $container->setParameter(CredentialHealthStorePass::CONNECTION_PARAMETER, $connection);
         $container->setParameter(CredentialHealthStorePass::EXPLICIT_PARAMETER, $health['connection'] !== null);
         $container->setDefinition(NullCredentialHealthStore::class, new Definition(NullCredentialHealthStore::class));
-        $container->setDefinition(DbalCredentialHealthStore::class, new Definition(DbalCredentialHealthStore::class, [
+        // Audit ZRB-H1: without an explicit connection, writes go through a dedicated session of the default
+        // connection's database, never inside a host transaction.
+        $container->setDefinition(DbalCredentialHealthStore::class, (new Definition(DbalCredentialHealthStore::class, [
             new Reference($connection),
             $health['table'],
-        ]));
+            $health['connection'] === null,
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(CredentialHealthStoreInterface::class, NullCredentialHealthStore::class);
         $container->setDefinition(CredentialHealthRecorder::class, (new Definition(CredentialHealthRecorder::class, [
             new Reference(CredentialHealthStoreInterface::class),

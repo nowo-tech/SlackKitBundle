@@ -16,7 +16,7 @@ final readonly class NullCredentialHealthStore implements CredentialHealthStoreI
     /**
      * Records nothing.
      */
-    public function recordSuccess(string $key, DateTimeImmutable $at): void
+    public function recordSuccess(string $key, DateTimeImmutable $at, ?DateTimeImmutable $startedAt = null): void
     {
     }
 

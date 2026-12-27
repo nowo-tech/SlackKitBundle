@@ -30,7 +30,8 @@ use function str_starts_with;
  * SlackKit's credential health reporter (1.14, nowo-tech/credential-health-contract): one report per credential, for
  * the host's credential health page and hourly check.
  *
- * - `slack.client_secret.<default app>` (client secret): source db / env / none from the app credentials provider;
+ * - `slack.client_secret.<default app>` (client secret): source db / env / none from the app credentials provider,
+ *   failing after an OAuth install Slack refused with `invalid_client` (until an exchange succeeds);
  * - `slack.bot_token.<default app>` (OAuth token): the instance installation (settings section), source db when a token
  *   is stored or an outcome was recorded, else none;
  * - `slack.installation.<app>.<team>` (OAuth token): every other credential with a recorded outcome (the workspaces
@@ -38,14 +39,14 @@ use function str_starts_with;
  *
  * Every report has tenantKey null: an installation can be bound to several owner scopes in the host's binding store,
  * so the host maps a workspace row to its organisations itself (the workspace id is in the key). One query on the
- * outcome table per call (streamed), plus the app credentials and instance installation reads the kit already does;
+ * outcome table per call, plus the app credentials and instance installation reads the kit already does;
  * no outbound call, nothing memoised, no filtering by user or request. A row the contract refuses is skipped and logged
  * with its key prefix only. Labels are constant words.
  */
 final readonly class SlackCredentialHealthReporter implements CredentialHealthReporterInterface
 {
     /** Codes a report may carry; anything else stored becomes null. */
-    public const CODES = ['invalid_auth', 'not_authed', 'token_revoked', 'account_inactive', 'token_expired', 'ratelimited', 'missing_scope', 'transport_error'];
+    public const CODES = ['invalid_auth', 'not_authed', 'token_revoked', 'account_inactive', 'token_expired', 'ratelimited', 'missing_scope', 'transport_error', 'invalid_client'];
 
     /** Consecutive transport failures from which a credential is failing. */
     public const TRANSPORT_FAILURES_FAILING = 3;
@@ -101,19 +102,20 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
     {
         $now = DateTimeImmutable::createFromInterface($this->clock->now());
 
-        yield $this->clientSecret($this->appConfig->current());
+        $rows = [];
+        foreach ($this->store->rows() as $row) {
+            $rows[$row->key] = $row;
+        }
+        $clientSecretKey = CredentialHealthKeys::clientSecret($this->defaultApp);
+        yield $this->clientSecret($this->appConfig->current(), $rows[$clientSecretKey] ?? null);
 
         $botTokenKey = CredentialHealthKeys::botToken($this->defaultApp);
-        $botTokenRow = null;
-        foreach ($this->store->rows() as $row) {
-            if ($row->key === $botTokenKey) {
-                $botTokenRow = $row;
+        $botTokenRow = $rows[$botTokenKey] ?? null;
+        foreach ($rows as $key => $row) {
+            if ($key === $botTokenKey || (!str_starts_with($key, CredentialHealthKeys::INSTALLATION_PREFIX) && !str_starts_with($key, CredentialHealthKeys::BOT_TOKEN_PREFIX))) {
                 continue;
             }
-            if (!str_starts_with($row->key, CredentialHealthKeys::INSTALLATION_PREFIX) && !str_starts_with($row->key, CredentialHealthKeys::BOT_TOKEN_PREFIX)) {
-                continue;
-            }
-            $report = $this->tokenReport($row->key, str_starts_with($row->key, CredentialHealthKeys::INSTALLATION_PREFIX) ? self::LABEL_INSTALLATION : self::LABEL_BOT_TOKEN, $row, null, $now);
+            $report = $this->tokenReport($key, str_starts_with($key, CredentialHealthKeys::INSTALLATION_PREFIX) ? self::LABEL_INSTALLATION : self::LABEL_BOT_TOKEN, $row, null, $now);
             if ($report instanceof CredentialHealthReport) {
                 yield $report;
             }
@@ -156,9 +158,13 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
         return CredentialStatus::Unknown;
     }
 
-    private function clientSecret(SlackAppConfig $config): CredentialHealthReport
+    private function clientSecret(SlackAppConfig $config, ?CredentialHealthRow $row): CredentialHealthReport
     {
-        $source = CredentialSource::tryFrom($config->source) ?? CredentialSource::None;
+        $source  = CredentialSource::tryFrom($config->source) ?? CredentialSource::None;
+        $known   = $source !== CredentialSource::None && !$config->incomplete;
+        $row     = $known ? $row : null;
+        $failure = $row instanceof CredentialHealthRow && $row->lastFailureAt !== null;
+        $failing = $failure && ($row->lastSuccessAt === null || $row->lastFailureAt >= $row->lastSuccessAt);
 
         return new CredentialHealthReport(
             key: CredentialHealthKeys::clientSecret($this->defaultApp),
@@ -168,11 +174,16 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
             tenantKey: null,
             source: $source,
             status: match (true) {
-                $source === CredentialSource::None, $config->incomplete => CredentialStatus::Unknown,
-                $source === CredentialSource::Env                       => CredentialStatus::Warning,
-                default                                                 => CredentialStatus::Ok,
+                !$known                           => CredentialStatus::Unknown,
+                $failing                          => CredentialStatus::Failing,
+                $source === CredentialSource::Env => CredentialStatus::Warning,
+                default                           => CredentialStatus::Ok,
             },
             label: self::LABEL_CLIENT_SECRET,
+            lastSuccessAt: self::date($row?->lastSuccessAt),
+            lastFailureAt: $failure ? self::date($row->lastFailureAt) : null,
+            lastFailureCategory: $failure ? FailureCategory::Auth : null,
+            lastFailureCode: $failure ? CredentialHealthRecorder::INVALID_CLIENT : null,
             manageRoute: $this->manageRoute,
             manageRouteParameters: $this->manageRoute !== null ? $this->manageRouteParameters : [],
         );

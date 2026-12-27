@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Unit\Health;
 
+use DateTimeImmutable;
+use LogicException;
 use Nowo\CredentialHealthContract\CredentialKind;
 use Nowo\CredentialHealthContract\CredentialRevokedEvent;
 use Nowo\CredentialHealthContract\FailureCategory;
@@ -19,6 +21,7 @@ use Nowo\SlackKitBundle\Tests\Support\RecordingHealthStore;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 
@@ -134,6 +137,66 @@ final class CredentialHealthRecorderTest extends TestCase
         $this->recorder->success($installation);
         $this->recorder->failure($installation, 'invalid_auth', 200);
         self::assertSame([], $this->store->calls);
+    }
+
+    public function testASuccessCarriesTheCallStartTime(): void
+    {
+        $startedAt = new DateTimeImmutable('@' . (Fake::NOW - 3));
+        $this->recorder->success($this->workspace(), $startedAt);
+
+        self::assertSame($startedAt, $this->store->startedAt);
+    }
+
+    public function testAnUninstallOrTokensRevokedEventRecordsTheRevocationAndDispatchesOncePerTransition(): void
+    {
+        $this->recorder->revoked($this->workspace(), 'app_uninstalled');
+
+        self::assertSame([['revoke', 'slack.installation.default.t00000000', 'app_uninstalled']], $this->store->calls);
+        $events = $this->events->of(CredentialRevokedEvent::class);
+        self::assertCount(1, $events);
+        self::assertSame(['app_uninstalled', FailureCategory::Revoked], [$events[0]->code, $events[0]->category]);
+
+        $this->store->revokes = false;
+        $this->recorder->revoked($this->workspace(), 'tokens_revoked');
+        self::assertCount(1, $this->events->of(CredentialRevokedEvent::class), 'already revoked: no second event');
+
+        $untracked = new SlackInstallation(new SlackInstallationKey(str_repeat('a', 32), SlackTeamId::fromString('T' . str_repeat('A', 30))), SlackSecret::botToken(Fake::TOKEN));
+        $this->recorder->revoked($untracked, 'app_uninstalled');
+        self::assertCount(2, $this->store->calls);
+
+        $this->store->failWith = new RuntimeException('down');
+        $this->recorder->revoked($this->workspace(), 'app_uninstalled');
+        self::assertCount(1, $this->logger->records);
+    }
+
+    public function testAFailingListenerIsLoggedWithItsClassOnlyAndNeverBreaksTheCall(): void
+    {
+        $events = new class implements EventDispatcherInterface {
+            public function dispatch(object $event): object
+            {
+                throw new LogicException('listener secret=hunter2');
+            }
+        };
+        $recorder = new CredentialHealthRecorder($this->store, new MockClock('@' . Fake::NOW), $events, $this->logger);
+        $recorder->failure($this->workspace(), 'token_revoked', 200);
+
+        self::assertCount(1, $this->logger->records);
+        $logged = (string) json_encode($this->logger->records);
+        self::assertStringContainsString(LogicException::class, $logged);
+        self::assertStringNotContainsString('hunter2', $logged);
+    }
+
+    public function testTheOAuthExchangeRecordsTheClientSecretOutcome(): void
+    {
+        $this->recorder->oauthExchange('default', null);
+        $this->recorder->oauthExchange('default', 'invalid_client');
+        $this->recorder->oauthExchange('default', 'invalid_code');
+
+        self::assertSame([['success', 'slack.client_secret.default'], ['failure', 'slack.client_secret.default', 'auth', null, 'invalid_client']], $this->store->calls);
+
+        $this->store->failWith = new RuntimeException('down');
+        $this->recorder->oauthExchange('default', 'invalid_client');
+        self::assertCount(1, $this->logger->records);
     }
 
     public function testStatusClasses(): void

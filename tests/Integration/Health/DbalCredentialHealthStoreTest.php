@@ -5,25 +5,37 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Tests\Integration\Health;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\PDO\SQLite\Driver as SQLiteDriver;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use Nowo\CredentialHealthContract\FailureCategory;
+use Nowo\SlackKitBundle\Health\CredentialHealthConnection;
 use Nowo\SlackKitBundle\Health\CredentialHealthRow;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
+use Nowo\SlackKitBundle\Tests\Support\FakePostgreSqlMiddleware;
 use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
+use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use Nowo\SlackKitBundle\Tests\Support\SqlHookMiddleware;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Throwable;
 
+use function array_filter;
+use function array_map;
+use function array_values;
 use function iterator_to_array;
+use function microtime;
 use function str_starts_with;
+use function sys_get_temp_dir;
 
 /**
  * The DBAL outcome store on the test database (SQLite locally; MySQL 8.4, MariaDB 11.4 and PostgreSQL 16 / 17 in CI
- * through SLACK_KIT_TEST_DATABASE_URL): throttling, outcome changes, revocation transitions, savepoints, and a
- * concurrent first insert.
+ * through SLACK_KIT_TEST_DATABASE_URL): throttling, outcome changes, revocation transitions, the dedicated session and
+ * the shared-connection guard (audit ZRB-H1 / L1), the PostgreSQL lock timeout (M1), and concurrent first inserts.
  */
 final class DbalCredentialHealthStoreTest extends TestCase
 {
@@ -134,12 +146,10 @@ final class DbalCredentialHealthStoreTest extends TestCase
 
     public function testARevocationMovesTheRowOnceAndASuccessReArmsIt(): void
     {
-        self::assertFalse($this->store->markRevoked(self::KEY, 'token_revoked', $this->at(0)), 'no row: no transition');
-
-        $this->store->recordFailure(self::KEY, FailureCategory::Revoked, '2xx', 'token_revoked', $this->at(0));
-        self::assertTrue($this->store->markRevoked(self::KEY, 'token_revoked', $this->at(0)));
+        self::assertTrue($this->store->markRevoked(self::KEY, 'app_uninstalled', $this->at(0)), 'no row yet: the revocation inserts it');
         self::assertFalse($this->store->markRevoked(self::KEY, 'account_inactive', $this->at(5)), 'already revoked');
-        self::assertSame([self::NOW, 'token_revoked'], [$this->row()->revokedAt, $this->row()->revokedCode]);
+        self::assertSame([self::NOW, 'app_uninstalled'], [$this->row()->revokedAt, $this->row()->revokedCode]);
+        self::assertNull($this->row()->lastSuccessAt);
 
         $this->store->recordSuccess(self::KEY, $this->at(6));
         self::assertNull($this->row()->revokedAt, 'a working token clears the revocation');
@@ -189,101 +199,227 @@ final class DbalCredentialHealthStoreTest extends TestCase
         new DbalCredentialHealthStore($this->connection, 'bad; DROP TABLE x');
     }
 
-    public function testWritesInsideACallerTransactionUseSavepointsAndAFailureLeavesTheTransactionUsable(): void
+    public function testASuccessWhoseCallStartedBeforeTheRevocationKeepsIt(): void
     {
+        self::assertTrue($this->store->markRevoked(self::KEY, 'tokens_revoked', $this->at(10)));
+        // A call in flight when Slack revoked the token: its success is recorded, the revocation stays.
+        $this->store->recordSuccess(self::KEY, $this->at(12), $this->at(9));
+        self::assertSame([self::NOW + 12, self::NOW + 10], [$this->row()->lastSuccessAt, $this->row()->revokedAt]);
+        // Started in the same second: still not proven newer.
+        $this->store->recordSuccess(self::KEY, $this->at(13), $this->at(10));
+        self::assertSame([self::NOW + 12, self::NOW + 10], [$this->row()->lastSuccessAt, $this->row()->revokedAt], 'throttled, revocation kept');
+        // The first call of a reinstalled or rotated token starts after the revocation.
+        $this->store->recordSuccess(self::KEY, $this->at(14), $this->at(11));
+        self::assertSame([self::NOW + 14, null, null], [$this->row()->lastSuccessAt, $this->row()->revokedAt, $this->row()->revokedCode]);
+    }
+
+    public function testASharedConnectionInsideAHostTransactionIsNeverWrittenNorAborted(): void
+    {
+        $logger = new RecordingLogger();
+        $shared = new DbalCredentialHealthStore($this->connection, HealthDatabase::TABLE, false, $logger);
+        $this->store->recordSuccess('slack.bot_token.default', $this->at(0));
+
         $this->connection->beginTransaction();
-        $this->store->recordSuccess(self::KEY, $this->at(0));
-        $this->store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
-        self::assertTrue($this->store->markRevoked(self::KEY, 'token_revoked', $this->at(1)));
+        $shared->recordSuccess(self::KEY, $this->at(0));
+        $shared->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertFalse($shared->markRevoked(self::KEY, 'token_revoked', $this->at(1)));
+        self::assertCount(3, $logger->records, 'every skipped write is logged');
+        self::assertSame(['slack.bot_token.default'], array_map(static fn (CredentialHealthRow $r): string => $r->key, iterator_to_array($shared->rows(), false)), 'the report reads in a savepoint');
 
         $missing = new DbalCredentialHealthStore($this->connection, 'slack_kit_missing_table');
         try {
-            $missing->recordSuccess(self::KEY, $this->at(2));
+            iterator_to_array($missing->rows(), false);
             self::fail('A missing table must fail.');
         } catch (Throwable) {
         }
-        // The caller's transaction still works (PostgreSQL would refuse every statement after an unrolled failure).
+        // The host transaction still works (PostgreSQL would refuse every statement after an unrolled failure).
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . HealthDatabase::TABLE));
         $this->connection->commit();
-        self::assertSame(self::NOW + 1, $this->row()->revokedAt);
+        self::assertTrue($shared->connections()->isShared());
+        self::assertSame($this->connection, $shared->connections()->configured());
     }
 
-    public function testAConcurrentFirstInsertFallsBackToTheConditionalUpdate(): void
+    public function testTheDefaultDedicatedSessionWritesOutsideTheHostTransaction(): void
     {
-        $hook   = new SqlHookMiddleware();
-        $racing = HealthDatabase::connect($hook);
-        $other  = new DbalCredentialHealthStore(HealthDatabase::connect(), HealthDatabase::TABLE);
-        $done   = false;
-        // Between this worker's "is there a row?" read and its insert, another worker inserts a success.
+        $dedicated = new DbalCredentialHealthStore($this->connection, HealthDatabase::TABLE, true);
+        self::assertFalse($dedicated->connections()->isShared());
+        self::assertSame($dedicated->connections()->get(), $dedicated->connections()->get(), 'built once');
+
+        $this->connection->beginTransaction();
+        $dedicated->recordFailure(self::KEY, FailureCategory::Revoked, '2xx', 'token_revoked', $this->at(0));
+        self::assertTrue($dedicated->markRevoked(self::KEY, 'token_revoked', $this->at(0)));
+        $this->connection->rollBack();
+
+        // The host rolled back: the health outcome, written in its own session, stays.
+        self::assertSame(self::NOW, $this->row()->revokedAt);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . HealthDatabase::TABLE));
+    }
+
+    public function testNoDedicatedSessionForAnInMemoryDatabaseOrUnusableParameters(): void
+    {
+        $memory = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        self::assertTrue((new CredentialHealthConnection($memory))->isShared());
+
+        $unusable = new Connection(['driver' => 'no_such_driver'], new SQLiteDriver()); // @phpstan-ignore argument.type (deliberately unusable parameters)
+        self::assertSame($unusable, (new CredentialHealthConnection($unusable))->get());
+    }
+
+    public function testPostgreSqlWritesRunWithALockTimeout(): void
+    {
+        $sql        = [];
+        $hook       = new SqlHookMiddleware();
+        $hook->hook = static function (string $statement) use (&$sql): void {
+            $sql[] = $statement;
+        };
+        $connection = HealthDatabase::connect($hook);
+        $store      = new DbalCredentialHealthStore($connection, HealthDatabase::TABLE);
+        $store->recordSuccess(self::KEY, $this->at(0));
+        $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(2));
+
+        $timeouts = array_values(array_filter($sql, static fn (string $s): bool => str_starts_with($s, 'SET LOCAL lock_timeout')));
+        $writes   = array_values(array_filter($sql, static fn (string $s): bool => str_starts_with($s, 'INSERT') || str_starts_with($s, 'UPDATE')));
+        self::assertCount(2, $writes, 'a throttled call is one read and no write');
+        $postgres = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform;
+        self::assertSame($postgres ? ["SET LOCAL lock_timeout = '" . DbalCredentialHealthStore::LOCK_TIMEOUT . "'", "SET LOCAL lock_timeout = '" . DbalCredentialHealthStore::LOCK_TIMEOUT . "'"] : [], $timeouts);
+        if (!$postgres) {
+            return;
+        }
+        // Another session holds the row: the write gives up after the lock timeout instead of hanging the request.
+        $holder = HealthDatabase::connect();
+        $holder->beginTransaction();
+        $holder->executeStatement('UPDATE ' . HealthDatabase::TABLE . ' SET updated_at = updated_at WHERE credential_key = ?', [self::KEY]);
+        $started = microtime(true);
+        try {
+            $store->recordSuccess(self::KEY, $this->at(3));
+            self::fail('The write must time out.');
+        } catch (Throwable) {
+            self::assertLessThan(10.0, microtime(true) - $started);
+        } finally {
+            $holder->rollBack();
+            $holder->close();
+        }
+        self::assertFalse($connection->isTransactionActive(), 'the write\'s own transaction was rolled back');
+    }
+
+    public function testAConcurrentFirstFailureFallsBackToTheConditionalUpdate(): void
+    {
+        $hook  = new SqlHookMiddleware();
+        $other = new DbalCredentialHealthStore(HealthDatabase::connect(), HealthDatabase::TABLE);
+        $done  = false;
+        // Between this worker's read (no row) and its insert, another worker inserts a success.
         $hook->hook = static function (string $sql) use (&$done, $other): void {
             if (!$done && str_starts_with($sql, 'INSERT')) {
                 $done = true;
                 $other->recordSuccess(self::KEY, new DateTimeImmutable('@' . self::NOW));
             }
         };
-        (new DbalCredentialHealthStore($racing, HealthDatabase::TABLE))->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        (new DbalCredentialHealthStore(HealthDatabase::connect($hook), HealthDatabase::TABLE))->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
 
         $row = $this->row();
         self::assertSame(self::NOW, $row->lastSuccessAt, 'the other worker\'s insert');
-        self::assertSame(self::NOW + 1, $row->lastFailureAt, 'this worker\'s outcome change, applied by the fallback update');
+        self::assertSame(self::NOW + 1, $row->lastFailureAt, 'this worker\'s outcome change, applied by the conditional update');
     }
 
-    public function testAConcurrentFirstInsertInsideATransactionRollsBackItsSavepoint(): void
+    public function testThePostgreSqlWritePathRunsEachWriteInItsOwnTransactionWithALockTimeout(): void
     {
-        $hook   = new SqlHookMiddleware();
-        $racing = HealthDatabase::connect($hook);
-        $state  = ['read' => false, 'done' => false];
-        // Inside the caller's transaction, after the "is there a row?" read and right before the insert savepoint, the
-        // row appears (SQLite allows one writer, so it is written through the same connection, outside the savepoint).
-        $hook->hook = static function (string $sql) use (&$state, $racing): void {
-            if (str_starts_with($sql, 'SELECT 1')) {
-                $state['read'] = true;
-            } elseif ($state['read'] && !$state['done'] && str_starts_with($sql, 'SAVEPOINT')) {
-                $state['done'] = true;
-                $racing->insert(HealthDatabase::TABLE, ['credential_key' => self::KEY, 'last_success_at' => self::NOW, 'transport_failures' => 0, 'updated_at' => self::NOW]);
+        $fake          = new FakePostgreSqlMiddleware();
+        $hook          = new SqlHookMiddleware();
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([$fake, $hook]);
+        $params = ['driver' => 'pdo_sqlite', 'path' => sys_get_temp_dir() . '/slack-kit-health-fake-pg.sqlite'];
+        $setup  = DriverManager::getConnection($params);
+        HealthDatabase::reset($setup);
+        $setup->close();
+        $connection = DriverManager::getConnection($params, $configuration);
+        self::assertInstanceOf(PostgreSQLPlatform::class, $connection->getDatabasePlatform());
+        $store = new DbalCredentialHealthStore($connection, HealthDatabase::TABLE);
+
+        $store->recordSuccess(self::KEY, $this->at(0));
+        $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertSame(["SET LOCAL lock_timeout = '2s'", "SET LOCAL lock_timeout = '2s'"], $fake->settings);
+        self::assertFalse($connection->isTransactionActive());
+        self::assertSame([self::NOW, self::NOW + 1], [$this->rowOf($store)->lastSuccessAt, $this->rowOf($store)->lastFailureAt]);
+
+        // A concurrent first insert: the duplicate key rolls this write's own transaction back, the conditional update
+        // then records the revocation, and nothing stays open.
+        $other      = DriverManager::getConnection($params);
+        $done       = false;
+        $hook->hook = static function (string $sql) use (&$done, $other): void {
+            if (!$done && str_starts_with($sql, 'INSERT')) {
+                $done = true;
+                $other->insert(HealthDatabase::TABLE, ['credential_key' => 'slack.bot_token.default', 'transport_failures' => 0, 'updated_at' => self::NOW]);
             }
         };
-        $racing->beginTransaction();
-        (new DbalCredentialHealthStore($racing, HealthDatabase::TABLE))->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
-        $racing->commit();
-
-        self::assertTrue($state['done']);
-        $row = $this->row();
-        self::assertSame(self::NOW, $row->lastSuccessAt);
-        self::assertSame(self::NOW + 1, $row->lastFailureAt, 'the duplicate key rolled back only its savepoint; the fallback update applied the outcome');
+        self::assertTrue($store->markRevoked('slack.bot_token.default', 'token_revoked', $this->at(2)));
+        self::assertTrue($done);
+        self::assertFalse($connection->isTransactionActive());
+        $other->close();
+        $connection->close();
     }
 
-    public function testAnInsertFailureOtherThanADuplicateIsRethrownAfterTheSavepointRollback(): void
+    public function testAConcurrentFirstRevocationFallsBackToTheConditionalUpdate(): void
     {
         $hook       = new SqlHookMiddleware();
-        $broken     = HealthDatabase::connect($hook);
+        $other      = new DbalCredentialHealthStore(HealthDatabase::connect(), HealthDatabase::TABLE);
+        $done       = false;
+        $hook->hook = static function (string $sql) use (&$done, $other): void {
+            if (!$done && str_starts_with($sql, 'INSERT')) {
+                $done = true;
+                $other->recordFailure(self::KEY, FailureCategory::Revoked, '2xx', 'token_revoked', new DateTimeImmutable('@' . self::NOW));
+            }
+        };
+        self::assertTrue((new DbalCredentialHealthStore(HealthDatabase::connect($hook), HealthDatabase::TABLE))->markRevoked(self::KEY, 'app_uninstalled', $this->at(1)));
+        self::assertSame([self::NOW, self::NOW + 1, 'app_uninstalled'], [$this->row()->lastFailureAt, $this->row()->revokedAt, $this->row()->revokedCode]);
+    }
+
+    public function testAConcurrentFirstSuccessFallsBackToTheConditionalUpdate(): void
+    {
+        $hook       = new SqlHookMiddleware();
+        $other      = new DbalCredentialHealthStore(HealthDatabase::connect(), HealthDatabase::TABLE);
+        $done       = false;
+        $hook->hook = static function (string $sql) use (&$done, $other): void {
+            if (!$done && str_starts_with($sql, 'INSERT')) {
+                $done = true;
+                $other->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', new DateTimeImmutable('@' . self::NOW));
+            }
+        };
+        (new DbalCredentialHealthStore(HealthDatabase::connect($hook), HealthDatabase::TABLE))->recordSuccess(self::KEY, $this->at(1));
+        self::assertSame([self::NOW, self::NOW + 1], [$this->row()->lastFailureAt, $this->row()->lastSuccessAt]);
+    }
+
+    public function testAnInsertFailureOtherThanADuplicateIsRethrown(): void
+    {
+        $hook       = new SqlHookMiddleware();
         $hook->hook = static function (string $sql): void {
-            if (str_starts_with($sql, 'INSERT') || str_starts_with($sql, 'ROLLBACK TO SAVEPOINT')) {
+            if (str_starts_with($sql, 'INSERT')) {
                 throw new RuntimeException('injected');
             }
         };
-        $store = new DbalCredentialHealthStore($broken, HealthDatabase::TABLE);
+        $broken = HealthDatabase::connect($hook);
         try {
-            $store->recordSuccess(self::KEY, $this->at(0));
+            (new DbalCredentialHealthStore($broken, HealthDatabase::TABLE))->recordSuccess(self::KEY, $this->at(0));
             self::fail('The insert failure must surface.');
         } catch (RuntimeException $e) {
             self::assertSame('injected', $e->getMessage());
         }
-
-        $broken->beginTransaction();
-        try {
-            $store->recordSuccess(self::KEY, $this->at(0));
-            self::fail('The insert failure must surface inside a transaction too, even when the savepoint is gone.');
-        } catch (RuntimeException $e) {
-            self::assertSame('injected', $e->getMessage());
-        }
-        $broken->rollBack();
+        self::assertFalse($broken->isTransactionActive());
         self::assertSame([], iterator_to_array($this->store->rows(), false));
     }
 
     private function at(int $offset): DateTimeImmutable
     {
         return new DateTimeImmutable('@' . (self::NOW + $offset));
+    }
+
+    private function rowOf(DbalCredentialHealthStore $store): CredentialHealthRow
+    {
+        foreach ($store->rows() as $row) {
+            if ($row->key === self::KEY) {
+                return $row;
+            }
+        }
+        self::fail('No row for ' . self::KEY);
     }
 
     private function row(): CredentialHealthRow

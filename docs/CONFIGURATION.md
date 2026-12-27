@@ -590,14 +590,15 @@ read when the container is built.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `true` | Register `SlackCredentialHealthReporter` (autoconfigured with the contract tag `nowo.credential_health_reporter`) and record call outcomes. `false`: no reporter, no recorder, no table. |
-| `connection` | `null` | DBAL connection service of the outcome table. `null`: `doctrine.dbal.default_connection` when it exists (and doctrine/dbal is installed), else nothing is recorded and the reports carry the configuration state only. An explicit id that does not exist fails the build. |
+| `connection` | `null` | DBAL connection service of the outcome table. `null`: `doctrine.dbal.default_connection` when it exists (and doctrine/dbal is installed), written through a **dedicated session** built once per process from its parameters (same database, separate connection, so writes never join a host transaction); else nothing is recorded and the reports carry the configuration state only. An explicit id is used **as is** and must be a connection the application does not wrap in transactions: while it is inside one, outcome writes are skipped (logged at `notice`). An explicit id that does not exist fails the build. |
 | `table` | `slack_kit_credential_health` | Table name, `^[a-z][a-z0-9_]{0,62}$`. With the ORM it is added to the schema of the entity manager on that connection (`doctrine:migrations:diff`); DDL in [UPGRADING.md](UPGRADING.md#credential-health-114). |
 | `manage_route` | `null` | Route name of the page where a person fixes a Slack credential (each report's `manageRoute`). `null`: `nowo_instance_settings_section` with `section: <Slack section>` when the Slack settings section is registered, else none. Never a URL. |
 | `manage_route_parameters` | `{}` | Scalar route parameters (names like `section`, never integers; no secret, no person id). Used only with `manage_route`. |
 
 Writes: an outcome change (success after a failure, a failure after a success, another failure category or code) is
-written at once; the same outcome at most once a minute per credential. A failed write is logged at `warning`
-(exception class only) and never breaks the Slack call.
+written at once; the same outcome at most once a minute per credential (a throttled call is one plain read). On
+PostgreSQL each write runs with `lock_timeout` 2 s. A failed write is logged at `warning` (exception class only) and
+never breaks the Slack call nor a host transaction ([CONCURRENCY.md](CONCURRENCY.md#credential-health-outcomes-114)).
 
 ## notifier
 

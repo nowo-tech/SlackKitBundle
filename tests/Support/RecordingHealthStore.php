@@ -27,10 +27,13 @@ final class RecordingHealthStore implements CredentialHealthStoreInterface
 
     public int $reads = 0;
 
-    public function recordSuccess(string $key, DateTimeImmutable $at): void
+    public ?DateTimeImmutable $startedAt = null;
+
+    public function recordSuccess(string $key, DateTimeImmutable $at, ?DateTimeImmutable $startedAt = null): void
     {
         $this->fail();
-        $this->calls[] = ['success', $key];
+        $this->calls[]   = ['success', $key];
+        $this->startedAt = $startedAt;
     }
 
     public function recordFailure(string $key, FailureCategory $category, ?string $statusClass, ?string $code, DateTimeImmutable $at): void
@@ -41,6 +44,7 @@ final class RecordingHealthStore implements CredentialHealthStoreInterface
 
     public function markRevoked(string $key, string $code, DateTimeImmutable $at): bool
     {
+        $this->fail();
         $this->calls[] = ['revoke', $key, $code];
 
         return $this->revokes;
