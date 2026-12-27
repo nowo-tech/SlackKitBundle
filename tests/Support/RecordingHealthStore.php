@@ -8,12 +8,13 @@ use DateTimeImmutable;
 use Nowo\CredentialHealthContract\FailureCategory;
 use Nowo\SlackKitBundle\Health\CredentialHealthRow;
 use Nowo\SlackKitBundle\Health\CredentialHealthStoreInterface;
+use Nowo\SlackKitBundle\Health\ForgettableCredentialHealthStoreInterface;
 use Throwable;
 
 /**
  * Outcome store that records the calls, returns preset rows and can fail.
  */
-final class RecordingHealthStore implements CredentialHealthStoreInterface
+final class RecordingHealthStore implements CredentialHealthStoreInterface, ForgettableCredentialHealthStoreInterface
 {
     /** @var list<array{0: string, 1: string, 2?: string|null, 3?: string|null, 4?: string|null}> */
     public array $calls = [];
@@ -48,6 +49,12 @@ final class RecordingHealthStore implements CredentialHealthStoreInterface
         $this->calls[] = ['revoke', $key, $code];
 
         return $this->revokes;
+    }
+
+    public function forget(string $key): void
+    {
+        $this->fail();
+        $this->calls[] = ['forget', $key];
     }
 
     public function rows(): iterable

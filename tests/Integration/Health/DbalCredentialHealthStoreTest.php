@@ -9,6 +9,8 @@ use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Driver\PDO\SQLite\Driver as SQLiteDriver;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
@@ -16,11 +18,13 @@ use Nowo\CredentialHealthContract\FailureCategory;
 use Nowo\SlackKitBundle\Health\CredentialHealthConnection;
 use Nowo\SlackKitBundle\Health\CredentialHealthRow;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
-use Nowo\SlackKitBundle\Tests\Support\FakePostgreSqlMiddleware;
+use Nowo\SlackKitBundle\Tests\Support\FakePlatformMiddleware;
 use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use Nowo\SlackKitBundle\Tests\Support\SqlHookMiddleware;
+use PDO;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use RuntimeException;
 use Throwable;
 
@@ -223,7 +227,9 @@ final class DbalCredentialHealthStoreTest extends TestCase
         $shared->recordSuccess(self::KEY, $this->at(0));
         $shared->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
         self::assertFalse($shared->markRevoked(self::KEY, 'token_revoked', $this->at(1)));
-        self::assertCount(3, $logger->records, 'every skipped write is logged');
+        self::assertSame(['notice', 'debug', 'debug'], array_map(static fn (array $r): string => $r['level'], $logger->records), 'once per process at notice, then at debug');
+        $shared->forget(self::KEY);
+        self::assertCount(4, $logger->records, 'a skipped forget is logged too');
         self::assertSame(['slack.bot_token.default'], array_map(static fn (CredentialHealthRow $r): string => $r->key, iterator_to_array($shared->rows(), false)), 'the report reads in a savepoint');
 
         $missing = new DbalCredentialHealthStore($this->connection, 'slack_kit_missing_table');
@@ -253,6 +259,136 @@ final class DbalCredentialHealthStoreTest extends TestCase
         // The host rolled back: the health outcome, written in its own session, stays.
         self::assertSame(self::NOW, $this->row()->revokedAt);
         self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM ' . HealthDatabase::TABLE));
+    }
+
+    public function testForgetDeletesTheRow(): void
+    {
+        $this->store->recordFailure(self::KEY, FailureCategory::Auth, null, 'invalid_client', $this->at(0));
+        $this->store->recordSuccess('slack.bot_token.default', $this->at(0));
+        $this->store->forget(self::KEY);
+
+        self::assertSame(['slack.bot_token.default'], array_map(static fn (CredentialHealthRow $r): string => $r->key, iterator_to_array($this->store->rows(), false)));
+    }
+
+    public function testTheDedicatedSessionIsNeverPersistent(): void
+    {
+        $params = CredentialHealthConnection::nonPersistent([
+            'driver'        => 'pdo_mysql',
+            'host'          => 'p:db.example.test',
+            'persistent'    => true,
+            'driverOptions' => [PDO::ATTR_PERSISTENT => true, PDO::ATTR_TIMEOUT => 5],
+            'primary'       => ['host' => 'P:primary.example.test', 'persistent' => true, 'driverOptions' => [PDO::ATTR_PERSISTENT => true]],
+            'replica'       => [['host' => 'p:replica.example.test'], 'not-an-array'],
+        ]);
+
+        self::assertSame([false, 'db.example.test', [PDO::ATTR_TIMEOUT => 5]], [$params['persistent'], $params['host'], $params['driverOptions']]);
+        self::assertSame(['host' => 'primary.example.test', 'persistent' => false, 'driverOptions' => []], $params['primary']);
+        self::assertSame([['host' => 'replica.example.test', 'persistent' => false], 'not-an-array'], $params['replica']);
+        self::assertSame(['driver' => 'pdo_sqlite', 'persistent' => false], CredentialHealthConnection::nonPersistent(['driver' => 'pdo_sqlite']));
+    }
+
+    public function testThePersistentHostConnectionGetsASeparateDedicatedSession(): void
+    {
+        $persistent = HealthDatabase::connect(null, true);
+        $persistent->fetchOne('SELECT 1');
+        $connections = new CredentialHealthConnection($persistent);
+
+        self::assertFalse($connections->isShared());
+        self::assertFalse($connections->get()->getParams()['persistent'] ?? true);
+        $id = CredentialHealthConnection::sessionId($persistent);
+        if ($id !== null) {
+            self::assertNotSame($id, CredentialHealthConnection::sessionId($connections->get()), 'another server session');
+        }
+        $persistent->close();
+    }
+
+    public function testAMatchingSessionIdFallsBackToTheSharedRules(): void
+    {
+        $this->connection->fetchOne('SELECT 1');
+        $same = new CredentialHealthConnection($this->connection, true, static fn (Connection $c): string => '42');
+        self::assertTrue($same->isShared(), 'the dedicated connection turned out to be the host\'s session');
+
+        $unknown = new CredentialHealthConnection($this->connection, true, static fn (Connection $c): ?string => null);
+        self::assertFalse($unknown->isShared(), 'no session id to compare: separate parameters are trusted');
+
+        $calls       = 0;
+        $notOpen     = HealthDatabase::connect();
+        $notCompared = new CredentialHealthConnection($notOpen, true, static function (Connection $c) use (&$calls): string {
+            ++$calls;
+
+            return '42';
+        });
+        self::assertFalse($notCompared->isShared());
+        self::assertSame(0, $calls, 'a configured connection that is not connected is never opened for the check');
+        self::assertFalse($notOpen->isConnected());
+    }
+
+    public function testSessionIds(): void
+    {
+        $id       = CredentialHealthConnection::sessionId($this->connection);
+        $platform = $this->connection->getDatabasePlatform();
+        self::assertSame($platform instanceof AbstractMySQLPlatform || $platform instanceof PostgreSQLPlatform, $id !== null && $id !== '');
+
+        $fake          = new FakePlatformMiddleware(new MySQLPlatform());
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([$fake]);
+        $mysqlOnSqlite = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $configuration);
+        self::assertNull(CredentialHealthConnection::sessionId($mysqlOnSqlite), 'an unreadable id is unknown');
+    }
+
+    public function testDoctrineConnectionParametersStayReadable(): void
+    {
+        // CredentialHealthConnection relies on Connection::getParams() (DBAL @internal, public in 3.8 and 4).
+        self::assertTrue((new ReflectionMethod(Connection::class, 'getParams'))->isPublic());
+        $params = HealthDatabase::connect(null, true)->getParams();
+        self::assertSame(HealthDatabase::params()['driver'] ?? null, $params['driver'] ?? null);
+        self::assertTrue($params['persistent'] ?? false);
+    }
+
+    public function testTheMySqlDedicatedSessionBoundsItsLockWait(): void
+    {
+        $fake          = new FakePlatformMiddleware(new MySQLPlatform());
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([$fake]);
+        $params = ['driver' => 'pdo_sqlite', 'path' => sys_get_temp_dir() . '/slack-kit-health-fake-mysql.sqlite'];
+        $setup  = DriverManager::getConnection($params);
+        HealthDatabase::reset($setup);
+        $setup->close();
+
+        $configured = DriverManager::getConnection($params, $configuration);
+        $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings);
+
+        $fake->settings = [];
+        (new DbalCredentialHealthStore($configured, HealthDatabase::TABLE))->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'not_authed', $this->at(2));
+        self::assertSame([], $fake->settings, 'never set on a connection shared with the host');
+        $configured->close();
+    }
+
+    public function testARealMySqlLockWaitGivesUpInsteadOfHangingTheRequest(): void
+    {
+        $dedicated = new DbalCredentialHealthStore($this->connection, HealthDatabase::TABLE, true);
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        if (!$this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::assertNotNull($this->row()->lastSuccessAt);
+
+            return;
+        }
+        $holder = HealthDatabase::connect();
+        $holder->beginTransaction();
+        $holder->executeStatement('UPDATE ' . HealthDatabase::TABLE . ' SET updated_at = updated_at + 1 WHERE credential_key = ?', [self::KEY]);
+        $started = microtime(true);
+        try {
+            $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+            self::fail('The write must give up after the lock wait timeout.');
+        } catch (Throwable) {
+            self::assertLessThan(10.0, microtime(true) - $started);
+        } finally {
+            $holder->rollBack();
+            $holder->close();
+        }
     }
 
     public function testNoDedicatedSessionForAnInMemoryDatabaseOrUnusableParameters(): void
@@ -323,7 +459,7 @@ final class DbalCredentialHealthStoreTest extends TestCase
 
     public function testThePostgreSqlWritePathRunsEachWriteInItsOwnTransactionWithALockTimeout(): void
     {
-        $fake          = new FakePostgreSqlMiddleware();
+        $fake          = new FakePlatformMiddleware();
         $hook          = new SqlHookMiddleware();
         $configuration = new Configuration();
         $configuration->setMiddlewares([$fake, $hook]);

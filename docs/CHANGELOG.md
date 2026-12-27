@@ -6,10 +6,11 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Fixed](#fixed)
 - [[1.14.0] - 2026-12-27](#1140---2026-12-27)
   - [Added (credential health)](#added-credential-health)
 - [[1.13.1] - 2026-12-27](#1131---2026-12-27)
-  - [Fixed](#fixed)
+  - [Fixed](#fixed-1)
   - [Security](#security)
   - [Documentation](#documentation)
 - [[1.13.0] - 2026-12-27](#1130---2026-12-27)
@@ -17,7 +18,7 @@ All notable changes to this project are documented here. The format follows
   - [Changed](#changed)
   - [Security](#security-1)
 - [[1.12.1] - 2026-12-19](#1121---2026-12-19)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
   - [Changed](#changed-1)
 - [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added-1)
@@ -31,16 +32,16 @@ All notable changes to this project are documented here. The format follows
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-5)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
-  - [Fixed](#fixed-2)
+  - [Fixed](#fixed-3)
   - [Changed](#changed-3)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-6)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed-3)
+  - [Fixed](#fixed-4)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-7)
   - [Changed](#changed-4)
-  - [Fixed](#fixed-4)
+  - [Fixed](#fixed-5)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation-1)
@@ -57,7 +58,7 @@ All notable changes to this project are documented here. The format follows
   - [Changed](#changed-7)
   - [Security](#security-3)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-5)
+  - [Fixed](#fixed-6)
   - [Changed](#changed-8)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-8)
@@ -73,6 +74,21 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Fixed
+
+- Credential health: health writes always use a separate database session, also with persistent connections
+  (`persistent: true`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host, primary / replica parameters included). When the
+  configured connection is already open, the separate session is checked to report another server session id; if it
+  does not, the shared-connection rules apply (no write inside a transaction).
+- Credential health: on MySQL / MariaDB the separate session waits at most 2 s for a row lock
+  (`innodb_lock_wait_timeout`), as PostgreSQL already did with `lock_timeout`.
+- Credential health: a write skipped because a shared `health.connection` is inside a transaction is logged at
+  `notice` once per process, then at `debug`.
+- Credential health: saving new app credentials in the Slack settings section clears the client secret's recorded
+  outcome (an `invalid_client` for the old secret no longer shows the new one as failing).
+- Credential health: an `app_uninstalled` / `tokens_revoked` event is recorded for the report even when a
+  `SlackInstallationRevokedEvent` listener throws.
 
 ## [1.14.0] - 2026-12-27
 

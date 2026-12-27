@@ -45,7 +45,7 @@ destructor.
 | Confirm button (`AccountLinker::confirm()`, a signed click on the ingress) | The host identity store's | No lock: verifying twice is a no-op, and the store contract refuses a pair taken meanwhile | Taken meanwhile: `403` ephemeral "Confirmation refused" |
 | Unlink (`AccountLinker::unlink()`, `ClickLinker::unlinkIn()`) | The host identity store's | Idempotent delete | `303` + flash |
 | Settings section save, *Test connection* | InstanceSettings' | InstanceSettings' own control (the bundle does not write rows itself) | InstanceSettings' answer |
-| Credential health outcome (1.14, `CredentialHealthRecorder` → `DbalCredentialHealthStore`) after each Web API call with a bot token, an `app_uninstalled` / `tokens_revoked` event, or an OAuth exchange | None of the host's: a dedicated DBAL session (same database, separate connection) in autocommit; on PostgreSQL each write in its own short transaction with `SET LOCAL lock_timeout = '2s'`. With an explicit `health.connection`, writes are skipped while that connection is in a transaction | Plain non-locking `SELECT` of the row, decision in PHP (same outcome only when the stored one is ≥ 60 s old, an outcome change always), then the conditional `UPDATE` (same conditions in SQL) or the `INSERT` of a first row; a duplicate key (concurrent first write) reads the row again. No locking read before an insert (MySQL / MariaDB gap locks) | Nothing: a failed write is logged at `warning` (exception class only), the Slack call goes on, and no host transaction is touched |
+| Credential health outcome (1.14, `CredentialHealthRecorder` → `DbalCredentialHealthStore`) after each Web API call with a bot token, an `app_uninstalled` / `tokens_revoked` event, or an OAuth exchange | None of the host's: a dedicated, non-persistent DBAL session (same database, separate connection) in autocommit; on PostgreSQL each write in its own short transaction with `SET LOCAL lock_timeout = '2s'`, on MySQL / MariaDB `innodb_lock_wait_timeout = 2`. With an explicit `health.connection`, writes are skipped while that connection is in a transaction | Plain non-locking `SELECT` of the row, decision in PHP (same outcome only when the stored one is ≥ 60 s old, an outcome change always), then the conditional `UPDATE` (same conditions in SQL) or the `INSERT` of a first row; a duplicate key (concurrent first write) reads the row again. No locking read before an insert (MySQL / MariaDB gap locks) | Nothing: a failed write is logged at `warning` (exception class only), the Slack call goes on, and no host transaction is touched |
 | Credential revocation (1.14, `token_revoked` / `account_inactive`) | As above | `UPDATE … SET revoked_at WHERE credential_key = ? AND revoked_at IS NULL`: only the worker whose update moved the row dispatches `CredentialRevokedEvent`, after the write; a success clears `revoked_at` (re-arm) | Other workers: no event |
 | Rate limiters (linking, *Test connection*) and the client memory (429 `Retry-After`, unhealthy reports) | None | PSR-6 cache counters (`rate_limiter_cache_pool`, `cache.app`), best effort | See [Residual risks](#residual-risks) |
 
@@ -60,9 +60,15 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   session, autocommit). A host transaction on its own connection is never joined, locked for, rolled back or aborted
   by a health write, and a health write never waits for a host commit. When no dedicated session can be built (a
   wrapped PDO, an in-memory SQLite database) or `health.connection` is set explicitly, the configured connection is
-  used as is: writes are then **skipped** (logged at `notice`) while it is inside a transaction, and the report's read
-  runs in a savepoint (`nowo_slack_kit_health`) so a failed read never aborts a PostgreSQL transaction. An explicit
-  `health.connection` must therefore be one the application does not wrap in transactions.
+  used as is: writes are then **skipped** (logged at `notice` once per process, then at `debug`) while it is inside a
+  transaction, and the report's read runs in a savepoint (`nowo_slack_kit_health`) so a failed read never aborts a
+  PostgreSQL transaction. An explicit `health.connection` must therefore be one the application does not wrap in
+  transactions.
+- **Never the host's session, also with persistent connections** (1.14.1): the copied parameters are made
+  non-persistent (`persistent`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host, in `primary` / `replica` too). When the
+  configured connection is already open, the dedicated one must report another server session id
+  (`CONNECTION_ID()` / `pg_backend_pid()`); otherwise the shared rules above apply. The parameters come from DBAL's
+  `Connection::getParams()` (`@internal` in DBAL, public in 3.8 and 4, pinned by a test).
 - **Read first, decide in PHP**: each outcome reads the row with a plain `SELECT` (no lock) and decides whether a write
   is due. A throttled call (the same outcome within a minute) is one read and no write, no lock.
 - **Throttle**: the same outcome is written at most once a minute per credential.
@@ -74,7 +80,8 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   `INSERT` is never preceded by `SELECT … FOR UPDATE` (gap locks deadlock on MySQL / MariaDB).
 - **Lock timeout** (audit ZRB-M1): on PostgreSQL every write runs in its own short transaction with
   `SET LOCAL lock_timeout = '2s'`, so a write waiting for another session's row lock gives up (logged) instead of
-  hanging the request. On MySQL / MariaDB each write is one autocommit statement on a primary-key row.
+  hanging the request. On MySQL / MariaDB each write is one autocommit statement on a primary-key row, and the
+  dedicated session sets `innodb_lock_wait_timeout = 2` before it (1.14.1; never on a shared connection).
 - **Revocation**: conditional `UPDATE … WHERE revoked_at IS NULL` (or the `INSERT` of a first row carrying the
   revocation); exactly one worker moves the row and dispatches `CredentialRevokedEvent`, whether the evidence is a
   `token_revoked` / `account_inactive` answer or an `app_uninstalled` / `tokens_revoked` event. The dispatch comes

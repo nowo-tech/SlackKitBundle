@@ -7,12 +7,14 @@ declare(strict_types=1);
  * the test database, waits for the shared start instant, records one outcome of the same workspace token and prints
  * "<events>:<warnings>": how many CredentialRevokedEvent it dispatched and how many store failures it logged.
  *
- * Usage: php health-race-worker.php <code> <start-at> [<host-row>]
+ * Usage: php health-race-worker.php <code> <start-at> [<host-row> [persistent]]
  *  - code: a Slack code (`token_revoked`, `invalid_auth`, ...) or `ok` for a success.
  *  - host-row: record inside a host transaction (audit ZRB-H1): the process opens a transaction on its connection,
  *    writes its own row of the host table (not on SQLite: one writer per file), records the outcome through the store's
  *    default dedicated session, waits a moment so the transactions overlap, then commits. It then also prints
  *    ":<committed>" (1 when the host commit succeeded).
+ *  - persistent (1.14.1): the host connection is persistent (`persistent: true`); the store's dedicated session must
+ *    still be a separate server session.
  */
 
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -34,7 +36,7 @@ $connection = HealthDatabase::connect();
 $connection->fetchOne('SELECT 1'); // connect before the start instant
 $events   = new RecordingDispatcher();
 $logger   = new RecordingLogger();
-$store    = new DbalCredentialHealthStore($connection, HealthDatabase::TABLE, $hostRow !== null);
+$store    = new DbalCredentialHealthStore($connection, HealthDatabase::TABLE, $hostRow !== null, $logger); // a skipped write counts as a failure
 $recorder = new CredentialHealthRecorder($store, new NativeClock(), $events, $logger);
 if ($hostRow !== null) {
     $store->connections()->get()->fetchOne('SELECT 1'); // open the dedicated session before the start instant too

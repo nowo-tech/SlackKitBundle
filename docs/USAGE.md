@@ -1122,7 +1122,9 @@ process), never inside a transaction of the host ([CONCURRENCY.md](CONCURRENCY.m
 Known gaps:
 
 - The client secret is only exercised by "Add to Slack": without installs it stays at its configuration state, and an
-  install failure other than `invalid_client` (network, `invalid_code`…) is not recorded against it.
+  install failure other than `invalid_client` (network, `invalid_code`…) is not recorded against it. Saving the app
+  credentials in the Slack settings section clears its recorded outcome (1.14.1); credentials changed in the
+  environment do not, until the next exchange.
 - Rows are never pruned: an uninstalled workspace keeps its `revoked` row (and report) until the host deletes it
   (`DELETE FROM slack_kit_credential_health WHERE credential_key = 'slack.installation.<app>.<team>'`).
 - `tenantKey` is always null: the host maps `slack.installation.<app>.<team>` (team id in lower case) to its

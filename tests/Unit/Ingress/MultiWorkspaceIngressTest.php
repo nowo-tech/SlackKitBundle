@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\SlackKitBundle\Tests\Unit\Ingress;
 
 use DateTimeImmutable;
+use LogicException;
 use Nowo\CredentialHealthContract\CredentialRevokedEvent;
 use Nowo\SlackKitBundle\Credentials\InMemoryInstallationBindingStore;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationBinding;
@@ -27,6 +28,7 @@ use Nowo\SlackKitBundle\Tests\Support\Ingress;
 use Nowo\SlackKitBundle\Tests\Support\RecordingDispatcher;
 use Nowo\SlackKitBundle\Tests\Support\RecordingHealthStore;
 use PHPUnit\Framework\TestCase;
+use Psr\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 use function strtolower;
@@ -309,6 +311,30 @@ final class MultiWorkspaceIngressTest extends TestCase
             self::assertCount(1, $seen);
             self::assertTrue($seen[0]->legacy);
         }
+    }
+
+    public function testTheHealthRevocationIsRecordedEvenWhenARevokedEventListenerThrows(): void
+    {
+        $ingress = $this->twoWorkspaces();
+        $events  = new class implements EventDispatcherInterface {
+            public function dispatch(object $event): object
+            {
+                if ($event instanceof SlackInstallationRevokedEvent) {
+                    throw new LogicException('listener failed');
+                }
+
+                return $event;
+            }
+        };
+        $health  = new RecordingHealthStore();
+        $handler = new EventsHandler($ingress->store, $events, $ingress->clock, null, null, new CredentialHealthRecorder($health, $ingress->clock));
+
+        try {
+            $handler->handle('default', ['team_id' => Fake::OTHER_TEAM, 'event_id' => 'Ev1', 'event_time' => Fake::NOW, 'event' => ['type' => 'app_uninstalled']]);
+            self::fail('The listener failure surfaces as before.');
+        } catch (LogicException) {
+        }
+        self::assertSame([['revoke', 'slack.installation.default.' . strtolower(Fake::OTHER_TEAM), 'app_uninstalled']], $health->calls);
     }
 
     public function testUninstallRevokesOnlyItsWorkspaceOnceAndListsItsBindings(): void

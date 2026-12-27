@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [To 1.14.1](#to-1141)
 - [To 1.14.0](#to-1140)
   - [Credential health (1.14)](#credential-health-114)
 - [To 1.13.1](#to-1131)
@@ -41,6 +42,30 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+### To 1.14.1
+
+From **1.14.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No breaking change, no new option, no schema change.
+
+- Hosts with persistent database connections (`persistent: true`): the credential health store now always opens its
+  own non-persistent session (in 1.14.0 a persistent connection could hand it the application's own session). You
+  may see one more database connection per worker process than before; budget `max_connections` as described for
+  1.14.0.
+- On MySQL / MariaDB the health session sets `innodb_lock_wait_timeout = 2` before each write (that session only,
+  never a connection shared with your code).
+- A skipped write on a shared `health.connection` (inside one of your transactions) is now logged at `notice` once per
+  worker process, then at `debug`.
+- Saving the app id, client id or client secret in the Slack settings section clears the client secret's recorded
+  outcome. Custom outcome stores can opt in by implementing `Health\ForgettableCredentialHealthStoreInterface`;
+  `CredentialHealthStoreInterface` is unchanged.
+- The store reads the connection parameters through DBAL's `Connection::getParams()` (marked `@internal` by DBAL,
+  public in 3.8 and 4); a test pins it.
 
 ## To 1.14.0
 
