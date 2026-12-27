@@ -54,7 +54,7 @@ final class SlackCredentialHealthReporterTest extends TestCase
     public function testItIsAContractReporterOfKitSlack(): void
     {
         self::assertContains(CredentialHealthReporterInterface::class, (array) class_implements(SlackCredentialHealthReporter::class));
-        self::assertSame('slack', $this->reporter()->kit());
+        self::assertSame('slack-kit', $this->reporter()->kit());
     }
 
     public function testANewInstanceReportsTheClientSecretAndAnUnconfiguredBotToken(): void
@@ -140,7 +140,7 @@ final class SlackCredentialHealthReporterTest extends TestCase
         self::assertSame(['slack.client_secret.default', 'slack.bot_token.other_app', self::WORKSPACE, 'slack.installation.default.t00000001', 'slack.bot_token.default'], array_keys($reports));
         foreach ($reports as $report) {
             self::assertNull($report->tenantKey, 'the host maps a workspace to its organisations through its own bindings');
-            self::assertSame('slack', $report->kit);
+            self::assertSame('slack-kit', $report->kit);
             self::assertSame('slack', $report->provider);
         }
         $failing = $reports[self::WORKSPACE];

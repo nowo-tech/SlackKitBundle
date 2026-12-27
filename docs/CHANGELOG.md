@@ -76,7 +76,7 @@ All notable changes to this project are documented here. The format follows
 ### Added (credential health)
 
 - Credential health ([nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
-  0.1, Symfony Beacon spec 331 wave 2): `Health\SlackCredentialHealthReporter` (kit `slack`) reports the default app's
+  0.1, Symfony Beacon spec 331 wave 2): `Health\SlackCredentialHealthReporter` (kit `slack-kit`) reports the default app's
   client secret (`slack.client_secret.<app>`, source db / env / none), the instance bot token
   (`slack.bot_token.<app>`) and every workspace bot token with a recorded call (`slack.installation.<app>.<team>`),
   with status, last success, last failure (category, HTTP status class, Slack code) and revocation; one query, no

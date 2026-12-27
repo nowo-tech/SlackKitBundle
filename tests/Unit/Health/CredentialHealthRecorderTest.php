@@ -96,7 +96,7 @@ final class CredentialHealthRecorderTest extends TestCase
         self::assertSame([['failure', 'slack.installation.default.t00000000', 'revoked', '2xx', $code], ['revoke', 'slack.installation.default.t00000000', $code]], $this->store->calls);
         $events = $this->events->of(CredentialRevokedEvent::class);
         self::assertCount(1, $events);
-        self::assertSame(['slack', 'slack.installation.default.t00000000', 'slack', null, FailureCategory::Revoked, $code, CredentialKind::OAuthToken, Fake::NOW], [
+        self::assertSame(['slack-kit', 'slack.installation.default.t00000000', 'slack', null, FailureCategory::Revoked, $code, CredentialKind::OAuthToken, Fake::NOW], [
             $events[0]->kit, $events[0]->key, $events[0]->provider, $events[0]->tenantKey, $events[0]->category, $events[0]->code, $events[0]->kind, $events[0]->revokedAt->getTimestamp(),
         ]);
 

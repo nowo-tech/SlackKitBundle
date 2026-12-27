@@ -1070,7 +1070,7 @@ final class CredentialHealthPage
 }
 ```
 
-What it reports (kit `slack`, provider `slack`, `tenantKey` always null):
+What it reports (kit `slack-kit`, provider `slack`, `tenantKey` always null):
 
 | Key | Kind | Source | Status from |
 | --- | --- | --- | --- |

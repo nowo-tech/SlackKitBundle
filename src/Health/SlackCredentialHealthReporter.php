@@ -85,7 +85,7 @@ final readonly class SlackCredentialHealthReporter implements CredentialHealthRe
     }
 
     /**
-     * `slack`.
+     * `slack-kit`.
      */
     public function kit(): string
     {

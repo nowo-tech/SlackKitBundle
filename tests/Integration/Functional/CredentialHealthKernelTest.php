@@ -61,7 +61,7 @@ final class CredentialHealthKernelTest extends KernelTestCase
         }
 
         self::assertCount(1, $revoked, 'once per transition');
-        self::assertSame(['slack', 'slack.bot_token.default', null], [$revoked[0]->kit, $revoked[0]->key, $revoked[0]->tenantKey]);
+        self::assertSame(['slack-kit', 'slack.bot_token.default', null], [$revoked[0]->kit, $revoked[0]->key, $revoked[0]->tenantKey]);
         $token = $this->botToken($reporter);
         self::assertSame([CredentialStatus::Revoked, 'token_revoked'], [$token->status, $token->lastFailureCode]);
     }

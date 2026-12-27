@@ -26,7 +26,7 @@ use function strtolower;
 final class CredentialHealthKeys
 {
     /** Kit id of every report and event (`CredentialHealthReporterInterface::kit()`). */
-    public const KIT = 'slack';
+    public const KIT = 'slack-kit';
 
     /** Provider id of every report and event. */
     public const PROVIDER = 'slack';
