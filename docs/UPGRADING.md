@@ -6,6 +6,8 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Moving the Slack app credentials to the database](#moving-the-slack-app-credentials-to-the-database)
+  - [Things to know](#things-to-know)
 - [To 1.12.1](#to-1121)
 - [To 1.12.0](#to-1120)
 - [To 1.11.0](#to-1110)
@@ -35,6 +37,42 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+No breaking change and no forced migration. Nothing to do to keep the 1.12 behaviour: while the Slack settings section
+holds none of the new fields, `apps.<default_app>.app_id`, `client_id` and `client_secret` (your `SLACK_APP_ID`,
+`SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` `%env()%` values) apply exactly as before. No schema change: the new fields
+are ordinary Instance Settings rows of the existing section (`slack`, or `credentials.settings_section`).
+
+### Moving the Slack app credentials to the database
+
+The section is there with `credentials.store: instance_settings` or with a host store and
+`credentials.settings_section: true`.
+
+1. Open the **Slack** settings section and enter the **Slack app id**, **Client id** and **Client secret** (all three:
+   a partial set is "not configured", see below). The client secret is stored encrypted and never shown again.
+2. Check the source notice of the section: it must say **"taken from this section"** (`db`). "taken from the
+   environment" means nothing was saved; "incomplete" means one of the three is missing or malformed.
+3. Run **Test connection** (unchanged: it checks the bot token) and an **"Add to Slack"** install (it now uses the
+   stored client id and secret, and the grant must be for the stored app id).
+4. Remove `SLACK_APP_ID`, `SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET` from the environment (and the
+   `apps.<default_app>` keys that reference them, or leave them null) once you no longer need a fallback.
+
+Changes apply on the next use, without a cache clear or a worker restart.
+
+### Things to know
+
+- **As a unit, never mixed**: when any of the three is stored, all three come from the section. An incomplete
+  stored set turns "Add to Slack" off (`canInstall()` / `isOAuthReady()` false, the start route answers 404) and
+  makes the ingress `api_app_id` check **fail closed** (403, log reason `app_credentials`) for installations that
+  record no app id of their own (the default installation of the section). Save all three, or remove all three to go
+  back to the environment.
+- **Other apps** (`apps.<name>` other than `default_app`) keep their configured values.
+- **Host OAuth flows** (e.g. Symfony Beacon's user OAuth): read the client from
+  `Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface` (`isOAuthReady()`, `clientId()`, `clientSecret()`,
+  `source()`) on every use instead of the environment variables. `clientSecret()` is a server-side API: send it to
+  Slack only, never render or log it.
+- Code that builds a `SlackAppRegistry` or `SlackSettingsSection` by hand keeps working: the new provider argument
+  is optional and last (without it the configuration applies and no source notice is shown).
 
 ## To 1.12.1
 

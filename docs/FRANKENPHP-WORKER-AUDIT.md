@@ -57,6 +57,7 @@ in Messenger consumers started with `--no-reset`, and in long-running console co
 | `ReplyDispatcher` | pending replies of the current request; `kernel.terminate` flush, `kernel.reset` | ✅ (scenario B: the next `kernel.terminate` flushes or the list is empty) |
 | `AccountLinker`, `ConfirmLinkHandler`, `AccountLinkController`, `TestConnectionController` | `readonly`; limiters and forms created per call | ✅ |
 | `InstanceSettingsInstallationStore`, `SlackAppRegistry` | `readonly`; read InstanceSettings per call | ✅ |
+| `SlackAppConfigProvider` (1.13) | `readonly`; reads the Slack section per call (app id, client id, client secret), configured `%env()%` values resolved at service creation; nothing memoised | ✅ |
 | `InMemoryInstallationStore` | array of installations (tests, demo) | ✅ (restored at the main `kernel.request`, `kernel.terminate`, Messenger received / handled / failed and the outermost `console.terminate`; `kernel.reset`) |
 | `InMemoryInstallationStoreBoundaryListener` (with `store: memory`, 1.2.1) | console depth counter and in-flight message / request flags (no request data; deliberately not `kernel.reset`) | ✅ |
 | `SlackSettingsSection`, `SlackKitTwigExtension` | no mutable state | ✅ |
