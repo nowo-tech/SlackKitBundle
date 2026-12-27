@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.14.1] - 2026-12-27](#1141---2026-12-27)
   - [Fixed](#fixed)
 - [[1.14.0] - 2026-12-27](#1140---2026-12-27)
   - [Added (credential health)](#added-credential-health)
@@ -75,6 +76,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-27
+
 ### Fixed
 
 - Credential health: health writes always use a separate database session, also with persistent connections
@@ -89,6 +92,8 @@ All notable changes to this project are documented here. The format follows
   outcome (an `invalid_client` for the old secret no longer shows the new one as failing).
 - Credential health: an `app_uninstalled` / `tokens_revoked` event is recorded for the report even when a
   `SlackInstallationRevokedEvent` listener throws.
+
+[1.14.1]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.14.1
 
 ## [1.14.0] - 2026-12-27
 
@@ -872,5 +877,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.1...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0

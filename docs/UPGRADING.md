@@ -6,7 +6,8 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
-  - [To 1.14.1](#to-1141)
+- [To 1.14.1](#to-1141)
+  - [To 1.14.1](#to-1141-1)
 - [To 1.14.0](#to-1140)
   - [Credential health (1.14)](#credential-health-114)
 - [To 1.13.1](#to-1131)
@@ -42,6 +43,14 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.14.1
+
+From **1.14.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
 
 ### To 1.14.1
 
