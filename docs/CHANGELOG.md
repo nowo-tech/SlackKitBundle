@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.13.0] - 2026-12-27](#1130---2026-12-27)
   - [Added](#added)
   - [Changed](#changed)
   - [Security](#security)
@@ -67,6 +68,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-27
+
 ### Added
 
 - **Slack app credentials in the database** (owner decision via Symfony Beacon, 2026-12-27): the default app's
@@ -107,6 +110,8 @@ All notable changes to this project are documented here. The format follows
   blank to keep"), never revealable, and audited as `{changed: true}` in `SettingsChangedEvent::$changes` (the
   plain `app_id` / `client_id` as `{from, to}`). A section that cannot be read never falls back to the environment
   (the section may hold another app's credentials) and its warning carries the exception class only.
+
+[1.13.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.13.0
 
 ## [1.12.1] - 2026-12-19
 
@@ -788,5 +793,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.12.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.13.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
