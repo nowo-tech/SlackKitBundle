@@ -24,7 +24,7 @@ settings:
         notice_host_store: "Queste credenziali sono l'installazione predefinita. Disinstallare l'app o revocarne il token in Slack non le cancella: rimuovi qui il token del bot salvato per disconnetterti."
         notice_app_source_db: "Credenziali dell'app Slack: lette da questa sezione."
         notice_app_source_env: "Credenziali dell'app Slack: lette dall'ambiente (configurazione). Salva qui id dell'app, client id e client secret per spostarle in questa sezione."
-        notice_app_source_none: "Credenziali dell'app Slack: non configurate. \"Aggiungi a Slack\" è disattivato finché id dell'app, client id e client secret non sono salvati."
+        notice_app_source_none: "Credenziali dell'app Slack: né qui né nell'ambiente. Servono solo per \"Aggiungi a Slack\" e per il controllo dell'app su ogni richiesta."
         notice_app_source_incomplete: "Credenziali dell'app Slack: incomplete in questa sezione. \"Aggiungi a Slack\" è disattivato e le richieste controllate con l'id dell'app sono rifiutate finché id dell'app, client id e client secret non sono tutti salvati, o tutti rimossi per tornare all'ambiente."
         notice_app_source_unreadable: "Credenziali dell'app Slack: impossibile leggere questa sezione. \"Aggiungi a Slack\" è disattivato."
     slack_kit:

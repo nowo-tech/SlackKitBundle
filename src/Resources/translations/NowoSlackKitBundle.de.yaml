@@ -24,7 +24,7 @@ settings:
         notice_host_store: "Diese Zugangsdaten sind die Standardinstallation. Das Deinstallieren der App oder das Widerrufen ihres Tokens in Slack löscht sie nicht: Entfernen Sie hier das gespeicherte Bot-Token, um die Verbindung zu trennen."
         notice_app_source_db: "Slack-App-Zugangsdaten: aus diesem Abschnitt."
         notice_app_source_env: "Slack-App-Zugangsdaten: aus der Umgebung (Konfiguration). Speichern Sie App-ID, Client-ID und Client-Secret hier, um sie in diesen Abschnitt zu verschieben."
-        notice_app_source_none: "Slack-App-Zugangsdaten: nicht konfiguriert. „Zu Slack hinzufügen“ ist aus, bis App-ID, Client-ID und Client-Secret gespeichert sind."
+        notice_app_source_none: "Slack-App-Zugangsdaten: weder hier noch in der Umgebung gesetzt. Sie werden nur für „Zu Slack hinzufügen“ und die App-Prüfung jeder Anfrage benötigt."
         notice_app_source_incomplete: "Slack-App-Zugangsdaten: in diesem Abschnitt unvollständig. „Zu Slack hinzufügen“ ist aus und Anfragen, die gegen die App-ID geprüft werden, werden abgelehnt, bis App-ID, Client-ID und Client-Secret alle gespeichert oder alle entfernt sind (dann gilt wieder die Umgebung)."
         notice_app_source_unreadable: "Slack-App-Zugangsdaten: dieser Abschnitt konnte nicht gelesen werden. „Zu Slack hinzufügen“ ist aus."
     slack_kit:

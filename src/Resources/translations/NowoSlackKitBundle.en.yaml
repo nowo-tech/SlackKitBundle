@@ -24,7 +24,7 @@ settings:
         notice_host_store: "These credentials are the default installation. Uninstalling the app or revoking its token in Slack does not clear them: remove the saved bot token here to disconnect."
         notice_app_source_db: "Slack app credentials: taken from this section."
         notice_app_source_env: "Slack app credentials: taken from the environment (configuration). Save the app id, client id and client secret here to move them to this section."
-        notice_app_source_none: "Slack app credentials: not configured. \"Add to Slack\" is off until the app id, client id and client secret are saved."
+        notice_app_source_none: "Slack app credentials: not set here or in the environment. They are only needed for \"Add to Slack\" and the app check of every request."
         notice_app_source_incomplete: "Slack app credentials: incomplete in this section. \"Add to Slack\" is off and requests checked against the app id are refused until the app id, client id and client secret are all saved, or all removed to use the environment again."
         notice_app_source_unreadable: "Slack app credentials: this section could not be read. \"Add to Slack\" is off."
     slack_kit:

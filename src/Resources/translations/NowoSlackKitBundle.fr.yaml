@@ -24,7 +24,7 @@ settings:
         notice_host_store: "Ces identifiants sont l'installation par défaut. Désinstaller l'application ou révoquer son jeton dans Slack ne les efface pas : supprimez ici le jeton de bot enregistré pour vous déconnecter."
         notice_app_source_db: "Identifiants de l'app Slack : lus dans cette section."
         notice_app_source_env: "Identifiants de l'app Slack : lus dans l'environnement (configuration). Enregistrez ici l'id de l'app, le client id et le client secret pour les déplacer dans cette section."
-        notice_app_source_none: "Identifiants de l'app Slack : non configurés. « Ajouter à Slack » est désactivé tant que l'id de l'app, le client id et le client secret ne sont pas enregistrés."
+        notice_app_source_none: "Identifiants de l'app Slack : ni ici ni dans l'environnement. Ils ne servent qu'à « Ajouter à Slack » et au contrôle de l'app de chaque requête."
         notice_app_source_incomplete: "Identifiants de l'app Slack : incomplets dans cette section. « Ajouter à Slack » est désactivé et les requêtes contrôlées par l'id de l'app sont refusées tant que l'id de l'app, le client id et le client secret ne sont pas tous enregistrés, ou tous supprimés pour revenir à l'environnement."
         notice_app_source_unreadable: "Identifiants de l'app Slack : cette section n'a pas pu être lue. « Ajouter à Slack » est désactivé."
     slack_kit:

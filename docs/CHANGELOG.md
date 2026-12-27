@@ -97,6 +97,10 @@ All notable changes to this project are documented here. The format follows
   check **fails closed** (403 `App mismatch`, log reason `app_credentials`) instead of being skipped or using the
   configured app id. Installations that record their own app id (every "Add to Slack" installation) are unaffected.
 
+- **Demo e2e**: the Playwright image of `demo/symfony8` (`make test-e2e`, `make demo-screenshots`) is aligned with
+  `@playwright/test` 1.65.1 (`mcr.microsoft.com/playwright:v1.65.1-jammy`); the settings screenshot shows the new
+  fields.
+
 ### Security
 
 - The stored client secret is an Instance Settings secret: encrypted at rest, rendered empty in the form ("leave

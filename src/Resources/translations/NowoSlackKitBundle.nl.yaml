@@ -24,7 +24,7 @@ settings:
         notice_host_store: "Deze gegevens zijn de standaardinstallatie. De app verwijderen of het token intrekken in Slack wist ze niet: verwijder hier het opgeslagen bot-token om de verbinding te verbreken."
         notice_app_source_db: "Slack-app-gegevens: uit deze sectie."
         notice_app_source_env: "Slack-app-gegevens: uit de omgeving (configuratie). Sla hier de app-id, client-id en het client-secret op om ze naar deze sectie te verplaatsen."
-        notice_app_source_none: "Slack-app-gegevens: niet ingesteld. \"Toevoegen aan Slack\" staat uit tot de app-id, client-id en het client-secret zijn opgeslagen."
+        notice_app_source_none: "Slack-app-gegevens: niet hier en niet in de omgeving ingesteld. Ze zijn alleen nodig voor \"Toevoegen aan Slack\" en de app-controle van elk verzoek."
         notice_app_source_incomplete: "Slack-app-gegevens: onvolledig in deze sectie. \"Toevoegen aan Slack\" staat uit en verzoeken die tegen de app-id worden gecontroleerd worden geweigerd tot de app-id, client-id en het client-secret alle drie zijn opgeslagen, of alle drie verwijderd om weer de omgeving te gebruiken."
         notice_app_source_unreadable: "Slack-app-gegevens: deze sectie kon niet worden gelezen. \"Toevoegen aan Slack\" staat uit."
     slack_kit:
