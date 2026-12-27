@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.13.1](#to-1131)
 - [To 1.13.0](#to-1130)
   - [Moving the Slack app credentials to the database](#moving-the-slack-app-credentials-to-the-database)
   - [Things to know](#things-to-know)
@@ -38,6 +39,14 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.13.1
+
+From **1.13.0**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
 
 No breaking change for configuration or code. One behaviour change in the Slack settings section:
 
