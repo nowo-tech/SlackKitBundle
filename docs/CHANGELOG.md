@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.14.0] - 2026-12-27](#1140---2026-12-27)
   - [Added (credential health)](#added-credential-health)
 - [[1.13.1] - 2026-12-27](#1131---2026-12-27)
   - [Fixed](#fixed)
@@ -73,6 +74,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-27
+
 ### Added (credential health)
 
 - Credential health ([nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
@@ -101,6 +104,8 @@ All notable changes to this project are documented here. The format follows
   `health.manage_route_parameters`. See UPGRADING for the deploy order and the DDL.
 - CI: the store and process-race tests (including races inside overlapping host transactions) run on MySQL 8.4,
   MariaDB 11.4 and PostgreSQL 16 / 17, with DBAL 3 and 4.
+
+[1.14.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.14.0
 
 ## [1.13.1] - 2026-12-27
 
@@ -851,5 +856,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.13.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.0...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
