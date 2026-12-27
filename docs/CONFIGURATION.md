@@ -26,6 +26,7 @@ security switches must be literal booleans (REQ-SF-006).
 - [test_connection](#test_connection)
 - [rate_limit](#rate_limit)
 - [channels](#channels)
+- [health (1.14)](#health-114)
 - [notifier](#notifier)
 - [ui](#ui)
 - [Messenger](#messenger)
@@ -134,6 +135,13 @@ nowo_slack_kit:
         cache_ttl: 120                # seconds a channel list stays cached per (owner scope, workspace), 0..3600; 0 = no cache
         max_pages: 10                 # conversations.list pages of 200 channels read at most, 1..50
         cache_pool: cache.app         # cache pool service id of the lists (shared between workers)
+
+    health:                           # 1.14: credential health (nowo-tech/credential-health-contract)
+        enabled: true                 # reporter (tag nowo.credential_health_reporter) + call outcomes per credential
+        connection: null              # DBAL connection service; null = doctrine.dbal.default_connection if it exists
+        table: slack_kit_credential_health
+        manage_route: null            # null = nowo_instance_settings_section {section: <Slack section>} when registered
+        manage_route_parameters: {}   # scalar parameters of manage_route
 
     notifier:
         enabled: false                # nowo-slack:// chat transport (requires symfony/notifier)
@@ -573,6 +581,24 @@ past it the list is cut, returned and cached as it is, and a warning is logged. 
 `max_pages` calls of the workspace's shared Tier-2 budget: rate-limit refreshes per scope in the host. Use a shared pool (Redis, `cache.app` on a shared filesystem) when
 several servers run the host; an `ArrayAdapter` pool only shares the list within one worker.
 
+## health (1.14)
+
+The credential health reporter of [nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
+0.1 and the outcome of the Web API calls per credential ([USAGE.md](USAGE.md#credential-health-114)). All options are
+read when the container is built.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | Register `SlackCredentialHealthReporter` (autoconfigured with the contract tag `nowo.credential_health_reporter`) and record call outcomes. `false`: no reporter, no recorder, no table. |
+| `connection` | `null` | DBAL connection service of the outcome table. `null`: `doctrine.dbal.default_connection` when it exists (and doctrine/dbal is installed), else nothing is recorded and the reports carry the configuration state only. An explicit id that does not exist fails the build. |
+| `table` | `slack_kit_credential_health` | Table name, `^[a-z][a-z0-9_]{0,62}$`. With the ORM it is added to the schema of the entity manager on that connection (`doctrine:migrations:diff`); DDL in [UPGRADING.md](UPGRADING.md#credential-health-114). |
+| `manage_route` | `null` | Route name of the page where a person fixes a Slack credential (each report's `manageRoute`). `null`: `nowo_instance_settings_section` with `section: <Slack section>` when the Slack settings section is registered, else none. Never a URL. |
+| `manage_route_parameters` | `{}` | Scalar route parameters (names like `section`, never integers; no secret, no person id). Used only with `manage_route`. |
+
+Writes: an outcome change (success after a failure, a failure after a success, another failure category or code) is
+written at once; the same outcome at most once a minute per credential. A failed write is logged at `warning`
+(exception class only) and never breaks the Slack call.
+
 ## notifier
 
 With `symfony/notifier` installed and `notifier.enabled: true`, the chat transport factory for
@@ -712,6 +738,7 @@ configuration.
 | `linking.claim_ttl`, `confirmation_ttl`, `email_lookup`, `from_click.ttl`, `from_click.allow_http` | duration / bool / int | `PT24H`, `PT24H`, false, `600`, false | no | security: link token lifetimes, e-mail lookup and http links |
 | `linking.*.limit` / `interval`, `linking.from_click.rate_limit.*`, `test_connection.rate_limit.*` | int / string | see reference | no | security: brute-force limiters, built when the container is built |
 | `test_connection.enabled`, `channels.cache_pool`, `notifier.enabled`, `ui.prefix` | bool / string | see reference | no | wiring and routes |
+| `health.enabled`, `health.connection`, `health.table`, `health.manage_route`, `health.manage_route_parameters` | bool / string / map | `true`, null, `slack_kit_credential_health`, null, `{}` | no | wiring of the credential health reporter, its store and its manage route (1.14) |
 
 `kernel.secret` (button values, link tokens, install state) is the application's signing key: env-only.
 

@@ -314,6 +314,83 @@ jobs:
           files: coverage.xml
           fail_ci_if_error: false
 
+  # 1.14: the credential health table (conditional writes, savepoints, revocation transitions) and the REQ-RUNTIME-003
+  # process races on MySQL, MariaDB and PostgreSQL, with both DBAL majors (SQLite: every other job).
+  database-platforms:
+    name: Credential health on ${{ matrix.db.name }}
+    runs-on: ubuntu-latest
+    needs: changes
+    # Never skip this job: a skipped matrix job reports its un-expanded name and the required contexts never appear.
+    if: ${{ !cancelled() }}
+    env:
+      HEAVY: ${{ needs.changes.outputs.mode != 'light' }}
+      # Throw-away CI service credential (not a secret); the URL is assembled in the step.
+      DB_CI_PASSWORD: ci-throwaway
+    strategy:
+      fail-fast: false
+      matrix:
+        db:
+          - { name: 'MySQL 8.4', image: 'mysql:8.4', port: 3306, scheme: mysql, user: root, query: 'serverVersion=8.4&charset=utf8mb4', health: 'mysqladmin ping -h 127.0.0.1 -uroot -pci-throwaway' }
+          - { name: 'MariaDB 11', image: 'mariadb:11.4', port: 3306, scheme: mysql, user: root, query: 'serverVersion=11.4.0-MariaDB&charset=utf8mb4', health: 'healthcheck.sh --connect' }
+          - { name: 'PostgreSQL 17', image: 'postgres:17', port: 5432, scheme: postgresql, user: postgres, query: 'serverVersion=17&charset=utf8', health: 'pg_isready -U postgres' }
+          - { name: 'PostgreSQL 16', image: 'postgres:16', port: 5432, scheme: postgresql, user: postgres, query: 'serverVersion=16&charset=utf8', health: 'pg_isready -U postgres' }
+          # DBAL 3 (composer.json allows ^3.8 || ^4.0 for the store): the same tests with the lowest DBAL major.
+          - { name: 'MySQL 8.4 (DBAL 3)', image: 'mysql:8.4', port: 3306, scheme: mysql, user: root, query: 'serverVersion=8.4&charset=utf8mb4', health: 'mysqladmin ping -h 127.0.0.1 -uroot -pci-throwaway', dbal: '3' }
+          - { name: 'PostgreSQL 16 (DBAL 3)', image: 'postgres:16', port: 5432, scheme: postgresql, user: postgres, query: 'serverVersion=16&charset=utf8', health: 'pg_isready -U postgres', dbal: '3' }
+    services:
+      db:
+        image: ${{ needs.changes.outputs.mode != 'light' && matrix.db.image || '' }}
+        env:
+          MYSQL_ROOT_PASSWORD: ci-throwaway
+          MYSQL_DATABASE: slackkit
+          MARIADB_ROOT_PASSWORD: ci-throwaway
+          MARIADB_DATABASE: slackkit
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: slackkit
+        ports:
+          - ${{ matrix.db.port }}:${{ matrix.db.port }}
+        options: >-
+          --health-cmd "${{ matrix.db.health }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - name: Light mode (deps/docs-only PR) - no database run
+        if: env.HEAVY != 'true'
+        run: echo "Light mode, this cell has nothing to do."
+
+      - name: Checkout code
+        if: env.HEAVY == 'true'
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        if: env.HEAVY == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: json, pdo_mysql, pdo_pgsql, pdo_sqlite, sodium
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        if: env.HEAVY == 'true'
+        run: composer install --prefer-dist --no-progress --no-interaction
+
+      - name: Downgrade to DBAL 3
+        if: env.HEAVY == 'true' && matrix.db.dbal == '3'
+        run: |
+          composer update doctrine/dbal --with 'doctrine/dbal:^3.8' --with-all-dependencies --prefer-dist --no-progress --no-interaction
+          composer show doctrine/dbal
+
+      - name: Credential health store and race tests (REQ-RUNTIME-003)
+        if: env.HEAVY == 'true'
+        timeout-minutes: 10
+        run: |
+          export SLACK_KIT_TEST_DATABASE_URL="${{ matrix.db.scheme }}://${{ matrix.db.user }}:${DB_CI_PASSWORD}@127.0.0.1:${{ matrix.db.port }}/slackkit?${{ matrix.db.query }}"
+          vendor/bin/phpunit --no-coverage --fail-on-skipped tests/Integration/Health
+          vendor/bin/phpunit --no-coverage --fail-on-skipped --filter CredentialHealthRaceTest tests/Integration/Race
+
   # REQ-TEST-011: boot the FrankenPHP demo (MySQL) and expect HTTP 200 on every push / PR.
   demo-smoke:
     name: Demo smoke (symfony8, HTTP 200)

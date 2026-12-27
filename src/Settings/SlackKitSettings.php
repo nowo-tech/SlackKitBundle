@@ -114,6 +114,11 @@ final class SlackKitSettings
         'channels.cache_pool'                  => ['type' => 'string', 'default' => 'cache.app', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'channels.cache_pool', 'env' => null],
         'notifier.enabled'                     => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'notifier.enabled', 'env' => null],
         'ui.prefix'                            => ['type' => 'string', 'default' => '/slack-kit', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'ui.prefix', 'env' => null],
+        'health.enabled'                       => ['type' => 'bool', 'default' => true, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'health.enabled', 'env' => null],
+        'health.connection'                    => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'health.connection', 'env' => null],
+        'health.table'                         => ['type' => 'string', 'default' => 'slack_kit_credential_health', 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'health.table', 'env' => null],
+        'health.manage_route'                  => ['type' => 'string', 'default' => null, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'health.manage_route', 'env' => null],
+        'health.manage_route_parameters'       => ['type' => 'map', 'default' => [], 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'health.manage_route_parameters', 'env' => null],
 
         // Env-only (rule 6): security controls.
         'installations.own_app_actors'              => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'source' => self::SOURCE_CONFIG, 'config' => 'installations.own_app_actors', 'env' => null],

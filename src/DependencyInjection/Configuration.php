@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\DependencyInjection;
 
+use Nowo\CredentialHealthContract\CredentialHealthReport;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
+use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
+use function array_filter;
+use function array_keys;
+use function is_array;
+use function is_int;
 use function is_string;
 use function ltrim;
 use function preg_match;
@@ -204,6 +210,32 @@ final class Configuration implements ConfigurationInterface
                         ->integerNode('cache_ttl')->defaultValue(120)->min(0)->max(3600)->info('Seconds a workspace channel list stays cached per owner scope; 0 disables the cache.')->end()
                         ->integerNode('max_pages')->defaultValue(10)->min(1)->max(50)->info('conversations.list pages (200 channels each) read at most per list.')->end()
                         ->scalarNode('cache_pool')->defaultValue('cache.app')->cannotBeEmpty()->info('Cache pool service id of the channel lists (shared between workers).')->end()
+                    ->end()
+                ->end()
+                ->arrayNode('health')
+                    ->info('1.14 (nowo-tech/credential-health-contract): the credential health reporter (tag nowo.credential_health_reporter) and the outcome of the Web API calls per credential.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultTrue()->info('Register the reporter and record call outcomes (Q-CH-10: on by default; a host without a collector never calls it).')->end()
+                        ->scalarNode('connection')->defaultNull()
+                            ->info('DBAL connection service id of the outcome table. null = doctrine.dbal.default_connection when it exists, else outcomes are not recorded (reports keep the configuration state). An explicit id that does not exist fails the build.')
+                            ->validate()->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || trim(ltrim($v, '@')) === ''))->thenInvalid('health.connection must be null or a service id.')->end()
+                        ->end()
+                        ->scalarNode('table')->defaultValue(DbalCredentialHealthStore::DEFAULT_TABLE)->info('Outcome table name.')
+                            ->validate()->ifTrue(static fn (mixed $v): bool => !is_string($v) || preg_match(DbalCredentialHealthStore::TABLE_PATTERN, $v) !== 1)->thenInvalid('health.table must match ^[a-z][a-z0-9_]{0,62}$.')->end()
+                        ->end()
+                        ->scalarNode('manage_route')->defaultNull()
+                            ->info('Route name of the page where a person fixes a Slack credential (reports\' manageRoute). null = nowo_instance_settings_section with section=<Slack section> when the Slack settings section is registered, else none.')
+                            ->validate()->ifTrue(static fn (mixed $v): bool => $v !== null && (!is_string($v) || preg_match(CredentialHealthReport::ROUTE_PATTERN, $v) !== 1))->thenInvalid('health.manage_route must be null or a route name.')->end()
+                        ->end()
+                        ->arrayNode('manage_route_parameters')
+                            ->info('Scalar parameters of health.manage_route (no secret, no person id).')
+                            ->useAttributeAsKey('name')
+                            ->scalarPrototype()
+                                ->validate()->ifTrue(static fn (mixed $v): bool => !is_string($v) && !is_int($v))->thenInvalid('health.manage_route_parameters values must be strings or integers.')->end()
+                            ->end()
+                            ->validate()->ifTrue(static fn (mixed $v): bool => is_array($v) && array_filter(array_keys($v), static fn (int|string $k): bool => preg_match(CredentialHealthReport::KEY_PATTERN, (string) $k) !== 1 || preg_match('/^[0-9]+$/', (string) $k) === 1) !== [])->thenInvalid('health.manage_route_parameters names must match ^[a-z0-9][a-z0-9_.:-]{0,63}$ and not be integers.')->end()
+                        ->end()
                     ->end()
                 ->end()
                 ->arrayNode('notifier')

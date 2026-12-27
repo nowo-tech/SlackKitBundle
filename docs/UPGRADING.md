@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+  - [Credential health (1.14)](#credential-health-114)
 - [To 1.13.1](#to-1131)
 - [To 1.13.0](#to-1130)
   - [Moving the Slack app credentials to the database](#moving-the-slack-app-credentials-to-the-database)
@@ -39,6 +40,53 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+### Credential health (1.14)
+
+From **1.13.1**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No breaking change for configuration or code. 1.14 implements
+[nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract) 0.1 (new runtime
+dependency, framework-free) and is **on by default** (`health.enabled: true`):
+
+- `SlackCredentialHealthReporter` is registered with the tag `nowo.credential_health_reporter`. A host without a
+  collector never calls it.
+- The Web API client records the outcome of every call that used a bot token in a new table,
+  `slack_kit_credential_health` (`health.table`), on the DBAL connection `health.connection` (default
+  `doctrine.dbal.default_connection`). Without doctrine/dbal or without that connection nothing is recorded and no
+  table is needed (the reports keep the configuration state only).
+
+**Deploy order** (hosts with a DBAL connection):
+
+1. Create the table **before** deploying 1.14, or in the same release before traffic reaches it:
+   - with the ORM, `doctrine:migrations:diff` (or `doctrine:schema:update`) now includes it (a `postGenerateSchema`
+     listener adds it to the schema of the entity manager on that connection, so the diff never proposes to drop it);
+   - otherwise apply the DDL below (shown with the default table name).
+2. Deploy 1.14. If the table is missing, the Slack calls still work: each failed outcome write is logged at `warning`
+   (`Slack credential health outcome could not be recorded`, exception class only) and the call goes on. Inside a
+   host transaction the write runs in a savepoint, so a failed write never aborts the host's transaction.
+3. Roll back: 1.13.1 ignores the table; drop it when you no longer need it (`DROP TABLE slack_kit_credential_health`).
+
+MySQL 8.4 and MariaDB 11.4 (any `utf8mb4` collation: keys are lower-case ASCII), PostgreSQL 16 / 17:
+
+```sql
+CREATE TABLE slack_kit_credential_health (credential_key VARCHAR(64) NOT NULL, last_success_at BIGINT DEFAULT NULL, last_failure_at BIGINT DEFAULT NULL, failure_category VARCHAR(16) DEFAULT NULL, failure_status_class VARCHAR(4) DEFAULT NULL, failure_code VARCHAR(64) DEFAULT NULL, transport_failures INT DEFAULT 0 NOT NULL, revoked_at BIGINT DEFAULT NULL, revoked_code VARCHAR(64) DEFAULT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (credential_key));
+```
+
+SQLite:
+
+```sql
+CREATE TABLE slack_kit_credential_health (credential_key VARCHAR(64) NOT NULL, last_success_at BIGINT DEFAULT NULL, last_failure_at BIGINT DEFAULT NULL, failure_category VARCHAR(16) DEFAULT NULL, failure_status_class VARCHAR(4) DEFAULT NULL, failure_code VARCHAR(64) DEFAULT NULL, transport_failures INTEGER DEFAULT 0 NOT NULL, revoked_at BIGINT DEFAULT NULL, revoked_code VARCHAR(64) DEFAULT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (credential_key));
+```
+
+Not using it: set `nowo_slack_kit.health.enabled: false` (no reporter, no writes, no table). To keep the reporter but
+the table on another connection, set `health.connection` to that DBAL connection service (a missing service then fails
+the build). The table holds no secret, no workspace name and no person: credential keys, Unix timestamps, a failure
+category, an HTTP status class and an allow-listed Slack code.
 
 ## To 1.13.1
 

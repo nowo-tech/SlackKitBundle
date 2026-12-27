@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added (credential health)](#added-credential-health)
 - [[1.13.1] - 2026-12-27](#1131---2026-12-27)
   - [Fixed](#fixed)
   - [Security](#security)
@@ -71,6 +72,29 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Added (credential health)
+
+- Credential health ([nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
+  0.1, Symfony Beacon spec 331 wave 2): `Health\SlackCredentialHealthReporter` (kit `slack`) reports the default app's
+  client secret (`slack.client_secret.<app>`, source db / env / none), the instance bot token
+  (`slack.bot_token.<app>`) and every workspace bot token with a recorded call (`slack.installation.<app>.<team>`),
+  with status, last success, last failure (category, HTTP status class, Slack code) and revocation; one query, no
+  outbound call, no tenant key (installations are shared through the host's bindings). Registered with the contract
+  tag when `health.enabled` (default `true`).
+- The Web API client records the outcome of each call that used a bot token (`Health\CredentialHealthRecorder`):
+  `invalid_auth` / `not_authed` → auth, `token_revoked` / `account_inactive` → revoked, `token_expired` → expired,
+  `ratelimited` and HTTP 429 → quota, `missing_scope` → other, no answer or HTTP 5xx → transport. Outcome changes are
+  written at once, the same outcome at most once a minute per credential (conditional update, no locking read). A
+  recording failure is logged and never breaks the call.
+- `CredentialRevokedEvent` (contract) is dispatched once per transition when Slack answers `token_revoked` or
+  `account_inactive`, after the revocation is stored, when an event dispatcher is available; a working token re-arms
+  it. A single `invalid_auth` is not a revocation.
+- Table `slack_kit_credential_health` on a DBAL connection (`health.connection`, default
+  `doctrine.dbal.default_connection`; without one nothing is recorded), added to the ORM schema for
+  `doctrine:migrations:diff`. Options `health.enabled`, `health.connection`, `health.table`, `health.manage_route`,
+  `health.manage_route_parameters`. See UPGRADING for the deploy order and the DDL.
+- CI: the store and process-race tests run on MySQL 8.4, MariaDB 11.4 and PostgreSQL 16 / 17, with DBAL 3 and 4.
 
 ## [1.13.1] - 2026-12-27
 

@@ -7,6 +7,7 @@ namespace Nowo\SlackKitBundle\DependencyInjection;
 use DateInterval;
 use DateTimeImmutable;
 use LogicException;
+use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Nowo\FormKitBundle\Form\CsrfOnlyFormFactory;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
 use Nowo\InstanceSettingsBundle\Security\InstanceSettingsAccessCheckerInterface;
@@ -34,6 +35,12 @@ use Nowo\SlackKitBundle\Credentials\SlackAppRegistry;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationBindingStoreInterface;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationKey;
 use Nowo\SlackKitBundle\Credentials\SlackInstallationStoreInterface;
+use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
+use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
+use Nowo\SlackKitBundle\Health\CredentialHealthStoreInterface;
+use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
+use Nowo\SlackKitBundle\Health\NullCredentialHealthStore;
+use Nowo\SlackKitBundle\Health\SlackCredentialHealthReporter;
 use Nowo\SlackKitBundle\Ingress\EventsHandler;
 use Nowo\SlackKitBundle\Ingress\IngressController;
 use Nowo\SlackKitBundle\Ingress\ReplayGuard;
@@ -121,6 +128,9 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     /** Service id of the button key. */
     public const BUTTON_KEY = 'nowo_slack_kit.button_key';
 
+    /** Default credential health manage route (1.14): the Instance Settings section page (parameter `section`). */
+    public const SETTINGS_ROUTE = 'nowo_instance_settings_section';
+
     /** Name of the InstanceSettings section a host store keeps with `credentials.settings_section: true`. */
     public const HOST_SECTION = 'slack';
 
@@ -161,7 +171,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{default_locale: string, runtime_settings: array{source: string}, http_client: string|null, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, link_unfurl_resolver: string|null, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
+        /** @var array{default_locale: string, runtime_settings: array{source: string}, http_client: string|null, api: array{timeout: float, max_duration: float, max_response_bytes: int}, default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null, client_id: string|null, client_secret: string|null}>, credentials: array{store: string, settings_section: string|true}, installations: array{binding_store: string|null, own_app_actors: bool, actor_filter: string|null, oauth: array{enabled: bool, authorizer: string|null, account_resolver: string|null, scopes: list<string>, optional_scopes: list<string>, state_ttl: int, return_route: string|null}}, ingress: array{enabled: bool, prefix: string, interactions_path: string|null, events_path: string|null, events_enabled: bool, max_body_bytes: int, max_skew_seconds: int, replay_lock_factory: string, max_secret_candidates: int, signing_secret_resolver: string|null, resolver_actors: bool, link_unfurl_resolver: string|null, async: bool, transport: string}, interactions: array{value_ttl: string, previous_secrets: list<string>, legacy_value_key: string|null, legacy_action_map: array<string, string>, legacy_until: string|null}, linking: array{enabled: bool, identity_store: string|null, account_resolver: string|null, claim_ttl: string, confirmation_ttl: string, email_lookup: bool, return_route: string|null, rate_limiter_cache_pool: string, claim_per_account: array{limit: int, interval: string}, email_lookup_per_account: array{limit: int, interval: string}, confirmation_per_account: array{limit: int, interval: string}, confirmation_per_target: array{limit: int, interval: string}, from_click: array{enabled: bool, email_checker: string|null, ttl: int, manage_route: string|null, layout: string|null, allow_http: bool, rate_limit: array{limit: int, interval: string}}}, test_connection: array{enabled: bool, rate_limit: array{limit: int, interval: string}}, rate_limit: array{max_retry_after: int, max_attempts: int}, channels: array{cache_ttl: int, max_pages: int, cache_pool: string}, health: array{enabled: bool, connection: string|null, table: string, manage_route: string|null, manage_route_parameters: array<string, int|string>}, notifier: array{enabled: bool}, ui: array{prefix: string}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         $this->assertLiteralBooleans($config);
         $this->assertSecretsFromEnvironment($container, $config);
@@ -180,7 +190,8 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
         $bindings         = $this->registerBindings($container, $config['installations']['binding_store']);
         $this->registerBoundaries($container);
         $this->registerAppConfig($container, $config, $instanceSettings || $hostSection, $hostSection);
-        $this->registerClient($container, $config);
+        $health = $this->registerHealth($container, $config, $instanceSettings || $hostSection ? ($hostSection ? self::HOST_SECTION : (string) $config['credentials']['settings_section']) : null);
+        $this->registerClient($container, $config, $health);
         if ($bindings) {
             $this->registerChannelDirectory($container, $config['channels']);
         }
@@ -469,9 +480,61 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
     }
 
     /**
+     * 1.14 (credential-health-contract, Q-CH-9 / Q-CH-10): the outcome store, the recorder the Web API client feeds and
+     * the reporter, autoconfigured with the contract tag. {@see CredentialHealthStorePass} picks the DBAL store when
+     * the connection exists, else the null store.
+     *
+     * @param array<string, mixed> $config
+     * @param string|null $section Slack settings section name, when the section is registered (default manage route)
+     */
+    private function registerHealth(ContainerBuilder $container, array $config, ?string $section): bool
+    {
+        /** @var array{default_app: string, health: array{enabled: bool, connection: string|null, table: string, manage_route: string|null, manage_route_parameters: array<string, int|string>}} $config */
+        $health = $config['health'];
+        if (!$health['enabled']) {
+            return false;
+        }
+        $connection = $health['connection'] !== null ? ltrim($health['connection'], '@') : 'doctrine.dbal.default_connection';
+        $container->setParameter(CredentialHealthStorePass::CONNECTION_PARAMETER, $connection);
+        $container->setParameter(CredentialHealthStorePass::EXPLICIT_PARAMETER, $health['connection'] !== null);
+        $container->setDefinition(NullCredentialHealthStore::class, new Definition(NullCredentialHealthStore::class));
+        $container->setDefinition(DbalCredentialHealthStore::class, new Definition(DbalCredentialHealthStore::class, [
+            new Reference($connection),
+            $health['table'],
+        ]));
+        $container->setAlias(CredentialHealthStoreInterface::class, NullCredentialHealthStore::class);
+        $container->setDefinition(CredentialHealthRecorder::class, (new Definition(CredentialHealthRecorder::class, [
+            new Reference(CredentialHealthStoreInterface::class),
+            new Reference('clock'),
+            new Reference('event_dispatcher', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->addTag('monolog.logger', ['channel' => 'slack']));
+
+        $route      = $health['manage_route'];
+        $parameters = $health['manage_route_parameters'];
+        if ($route === null && $section !== null) {
+            $route      = self::SETTINGS_ROUTE;
+            $parameters = ['section' => $section];
+        }
+        $container->registerForAutoconfiguration(CredentialHealthReporterInterface::class)->addTag(CredentialHealthReporterInterface::TAG);
+        $container->setDefinition(SlackCredentialHealthReporter::class, (new Definition(SlackCredentialHealthReporter::class, [
+            new Reference(CredentialHealthStoreInterface::class),
+            new Reference(SlackAppConfigProviderInterface::class),
+            new Reference(SlackInstallationStoreInterface::class),
+            new Reference('clock'),
+            $config['default_app'],
+            $route,
+            $route !== null ? $parameters : [],
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))->setAutoconfigured(true)->setPublic(true)->addTag('monolog.logger', ['channel' => 'slack']));
+
+        return true;
+    }
+
+    /**
      * @param array<string, mixed> $config
      */
-    private function registerClient(ContainerBuilder $container, array $config): void
+    private function registerClient(ContainerBuilder $container, array $config, bool $health = false): void
     {
         /* @var array{default_app: string, apps: array<string, array{app_id: string|null, signing_secret: string|null}>, api: array{timeout: float, max_duration: float, max_response_bytes: int}, rate_limit: array{max_retry_after: int, max_attempts: int}} $config */
         $container->setDefinition(SlackAppRegistry::class, new Definition(SlackAppRegistry::class, [
@@ -503,6 +566,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             SlackApiClient::USER_AGENT,
             new Reference(SlackKitConfigProviderInterface::class),
+            $health ? new Reference(CredentialHealthRecorder::class) : null,
         ]))->addTag('monolog.logger', ['channel' => 'slack']));
         $container->setAlias(SlackApiClientInterface::class, SlackApiClient::class)->setPublic(true);
         // Low-level page reader (1.9): no scope or binding check; multi-tenant hosts use SlackChannelDirectoryInterface.

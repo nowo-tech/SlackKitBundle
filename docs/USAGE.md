@@ -34,6 +34,7 @@
   - [Uninstall and token revocation](#uninstall-and-token-revocation)
 - [Updating the clicked message (1.3)](#updating-the-clicked-message-13)
 - [Notifier transport](#notifier-transport)
+- [Credential health (1.14)](#credential-health-114)
 - [Events reference](#events-reference)
 - [Twig functions](#twig-functions)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
@@ -1049,6 +1050,65 @@ The DSN never holds a secret (credentials in the DSN are refused); the token com
 recipient opens a DM first. The `ChatMessage` subject becomes the fallback text and is mrkdwn-escaped like any
 `SlackMessage` text. The scheme is `nowo-slack`, so `symfony/slack-notifier` can coexist.
 
+## Credential health (1.14)
+
+SlackKit implements [nowo-tech/credential-health-contract](https://github.com/nowo-tech/credential-health-contract)
+0.1: `Nowo\SlackKitBundle\Health\SlackCredentialHealthReporter` is tagged `nowo.credential_health_reporter` (on by
+default, [`health.*`](CONFIGURATION.md#health-114)), so a host that collects reporters gets SlackKit's credentials
+with no configuration:
+
+```php
+use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
+
+final class CredentialHealthPage
+{
+    /** @param iterable<CredentialHealthReporterInterface> $reporters */
+    public function __construct(#[AutowireIterator(CredentialHealthReporterInterface::TAG)] private iterable $reporters)
+    {
+    }
+}
+```
+
+What it reports (kit `slack`, provider `slack`, `tenantKey` always null):
+
+| Key | Kind | Source | Status from |
+| --- | --- | --- | --- |
+| `slack.client_secret.<default_app>` | client secret | `SlackAppConfigProviderInterface`: `db` (Slack settings section), `env` (configuration), `none` | `db` → ok (incomplete set → unknown), `env` → warning, `none` → unknown |
+| `slack.bot_token.<default_app>` | OAuth token | `db` when the installation store holds the instance token (an installation stored without a workspace in its key, the Slack settings section) or an outcome was recorded, else `none` | recorded outcomes; a revocation recorded by the store (`revokedAt`) also counts |
+| `slack.installation.<app>.<team>` | OAuth token | `db` | recorded outcomes; one row per workspace token used by a call (`<team>` is the workspace id in lower case) |
+
+Status follows the contract: revoked → expired (last failure `token_expired`) → failing (last outcome `auth` /
+`revoked` / `quota`, or 3 consecutive recorded transport failures) → warning (source `env`) → ok (a success in the
+last 7 days) → unknown. At equal timestamps a failure wins. Labels are constant words (`Slack workspace bot token`):
+never a workspace name, an app id or a key. `manageRoute` is `health.manage_route`, by default the Instance Settings
+page of the Slack section.
+
+Why no tenant key: an installation can be bound to several owner scopes (`SlackInstallationBindingStoreInterface`),
+and the contract allows one tenant key per report. The host maps `slack.installation.<app>.<team>` to its own
+organisations through its bindings (the workspace id is in the key) and filters by permission itself. Workspaces
+appear once a call used their token: the reporter reads the outcome table only (one query, no outbound call, nothing
+memoised), never the host's installation store row by row.
+
+**Recording.** `SlackApiClient` records the outcome of each call that used a bot token:
+
+| Slack answer | Category | Status class | Revocation event |
+| --- | --- | --- | --- |
+| `ok: true` | success | | |
+| `invalid_auth`, `not_authed` | auth | `2xx` | no |
+| `token_revoked`, `account_inactive` | revoked | `2xx` | yes, once per transition |
+| `token_expired` (the stored expiry passed; no call) | expired | none | no |
+| `ratelimited`, HTTP 429 | quota | `2xx` / `4xx` | no |
+| `missing_scope` | other | `2xx` | no |
+| no answer (DNS, TLS, timeout), HTTP 5xx | transport | `none` / `5xx` | no |
+| any other refusal (`channel_not_found`…) | not recorded (not about the token) | | |
+
+Outcome changes are written at once; the same outcome at most once a minute per credential. `CredentialRevokedEvent`
+is dispatched only by the worker whose conditional update recorded the revocation, only when an event dispatcher is
+wired; the next success (a new token) re-arms it. `SlackInstallationUnhealthyEvent` stays as it was. The Events API
+`tokens_revoked` / `app_uninstalled` path is unchanged (`SlackInstallationRevokedEvent`, no contract event); the
+instance token's report reads the store's `revokedAt` when the store keeps it.
+
 ## Events reference
 
 | Event | When |
@@ -1064,6 +1124,7 @@ recipient opens a DM first. The `ChatMessage` subject becomes the fallback text 
 | `SlackInstallationCompletedEvent` | "Add to Slack" saved and bound an installation (installation, scope, account id, re-install flag) |
 | `SlackInstallationUnhealthyEvent` | Repeated auth errors (at most every 10 min per installation) |
 | `SlackEventsRateLimitedEvent` | `app_rate_limited` callback |
+| `Nowo\CredentialHealthContract\CredentialRevokedEvent` | Slack answered `token_revoked` / `account_inactive` for a bot token: once per transition, after the revocation is stored (1.14, `health.enabled`) |
 
 No event carries a token, a signature or a raw body.
 

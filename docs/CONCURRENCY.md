@@ -4,6 +4,7 @@
 
 - [Summary](#summary)
 - [Write paths](#write-paths)
+- [Credential health outcomes (1.14)](#credential-health-outcomes-114)
 - [Locks](#locks)
 - [Lock store and cache pool](#lock-store-and-cache-pool)
 - [Rule 9: a Slack call under the click link locks (deliberate exception)](#rule-9-a-slack-call-under-the-click-link-locks-deliberate-exception)
@@ -15,9 +16,11 @@
 
 ## Summary
 
-The bundle has no entities, no Doctrine/DBAL writes and no console commands that write. Its writes go to the host's
-stores (installation, binding and identity stores, or InstanceSettings), which own their transactions and concurrency
-control. What the bundle owns is a set of **`symfony/lock` claims** on `ingress.replay_lock_factory`:
+The bundle has no entities and no console commands that write. Since 1.14 it owns one DBAL table, the credential
+health outcomes (`health.table`, see [Credential health outcomes](#credential-health-outcomes-114)); every other write
+goes to the host's stores (installation, binding and identity stores, or InstanceSettings), which own their
+transactions and concurrency control. What the bundle owns besides is a set of **`symfony/lock` claims** on
+`ingress.replay_lock_factory`:
 
 - single-use claims (never released, they expire by TTL): the Slack request signature, the Events API `event_id`, the
   "Add to Slack" `state`, the link-from-click token;
@@ -42,7 +45,31 @@ destructor.
 | Confirm button (`AccountLinker::confirm()`, a signed click on the ingress) | The host identity store's | No lock: verifying twice is a no-op, and the store contract refuses a pair taken meanwhile | Taken meanwhile: `403` ephemeral "Confirmation refused" |
 | Unlink (`AccountLinker::unlink()`, `ClickLinker::unlinkIn()`) | The host identity store's | Idempotent delete | `303` + flash |
 | Settings section save, *Test connection* | InstanceSettings' | InstanceSettings' own control (the bundle does not write rows itself) | InstanceSettings' answer |
+| Credential health outcome (1.14, `CredentialHealthRecorder` → `DbalCredentialHealthStore`) after each Web API call with a bot token | None of its own; inside a host transaction each statement runs in a savepoint rolled back on failure | Conditional `UPDATE` (same outcome only when the stored one is ≥ 60 s old, an outcome change always); on no change a plain non-locking `SELECT`, then `INSERT` of a first row; a duplicate key (concurrent first write) falls back to the same conditional `UPDATE`. No locking read before an insert (MySQL / MariaDB gap locks) | Nothing: a failed write is logged at `warning` (exception class only) and the Slack call goes on |
+| Credential revocation (1.14, `token_revoked` / `account_inactive`) | As above | `UPDATE … SET revoked_at WHERE credential_key = ? AND revoked_at IS NULL`: only the worker whose update moved the row dispatches `CredentialRevokedEvent`, after the write; a success clears `revoked_at` (re-arm) | Other workers: no event |
 | Rate limiters (linking, *Test connection*) and the client memory (429 `Retry-After`, unhealthy reports) | None | PSR-6 cache counters (`rate_limiter_cache_pool`, `cache.app`), best effort | See [Residual risks](#residual-risks) |
+
+## Credential health outcomes (1.14)
+
+One row per credential key in `health.table` (primary key `credential_key`). Writes come from every worker that made a
+Web API call; reads come from the reporter (one `SELECT`, no lock).
+
+- **Throttle**: the same outcome is written at most once a minute per credential (the `UPDATE` condition compares the
+  stored timestamp), so a busy token costs one `UPDATE` (no row moved) and one plain `SELECT` per call, no write.
+- **Outcome change at once**: success after a failure (or a revocation), failure after a success, another failure
+  category or code. At equal timestamps (seconds) the failure wins, as the contract reads it.
+- **First write**: `INSERT`; two workers racing on the first write of one key both try, one gets the duplicate key and
+  re-runs the conditional `UPDATE` (so a different outcome is not lost). The `INSERT` is never preceded by
+  `SELECT … FOR UPDATE` (gap locks deadlock on MySQL / MariaDB).
+- **Revocation**: conditional `UPDATE … WHERE revoked_at IS NULL`; exactly one worker sees one row moved and dispatches
+  `CredentialRevokedEvent`. A crash between the write and the dispatch loses the event; the next `report()` shows
+  `revoked`, so the host converges on its next pull (contract rule).
+- **Host transactions**: when the call runs inside a transaction on the same connection, each statement runs in a
+  savepoint (`nowo_slack_kit_health`) rolled back on failure, so the host's transaction stays usable (PostgreSQL);
+  the event is then dispatched before the host commits, a documented limit (point `health.connection` at a dedicated
+  connection to avoid it).
+- **Failures**: a write that fails (table missing, database down, deadlock) is logged and dropped; the Slack call goes
+  on. The transport failure counter only counts written (not throttled) failures.
 
 ## Locks
 
@@ -177,6 +204,12 @@ services are `readonly` and keep no per-request state; lock objects are local va
 - `tests/Unit/Linking/ClickLinkerTest.php`, `ClickLinkRound2Test.php`, `AccountLinkerConflictTest.php`: lost locks
   answer `Busy` without burning the token, store failures answer `Unavailable` with nothing written, a failed release
   keeps the result.
+
+- `tests/Integration/Race/CredentialHealthRaceTest.php` (1.14): four OS processes, each with its own DBAL connection,
+  record on the same token at the same instant: concurrent revocations dispatch the event exactly once; concurrent
+  first writes of mixed outcomes end in one row with both dates and no failed write. CI runs it, with
+  `tests/Integration/Health` (throttle, outcome changes, savepoints, a duplicate first insert inside and outside a
+  transaction), on MySQL 8.4, MariaDB 11.4 and PostgreSQL 16 / 17 with DBAL 3 and 4; locally on a SQLite file.
 
 ## Residual risks
 
