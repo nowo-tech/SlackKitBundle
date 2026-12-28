@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Integration\Health;
 
+use ArrayObject;
 use DateTimeImmutable;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
@@ -356,7 +357,8 @@ final class DbalCredentialHealthStoreTest extends TestCase
         $setup->close();
 
         $configured = DriverManager::getConnection($params, $configuration);
-        $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $configured->fetchOne('SELECT 1');
+        $dedicated = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
         $dedicated->recordSuccess(self::KEY, $this->at(0));
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
         self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings);
@@ -365,6 +367,110 @@ final class DbalCredentialHealthStoreTest extends TestCase
         (new DbalCredentialHealthStore($configured, HealthDatabase::TABLE))->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'not_authed', $this->at(2));
         self::assertSame([], $fake->settings, 'never set on a connection shared with the host');
         $configured->close();
+    }
+
+    public function testALazyConfiguredConnectionIsCheckedOnTheFirstWriteOnceConnected(): void
+    {
+        [$configured, $fake, $params] = $this->fakeMySql('slack-kit-health-lazy.sqlite');
+        $calls                        = new ArrayObject();
+        $dedicated                    = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true, new RecordingLogger(), static function (Connection $c) use ($calls, $configured): string {
+            $calls->append($c);
+
+            return $c === $configured ? '1' : '2';
+        });
+
+        // Not connected yet: the write goes through the dedicated session, unchecked, without the lock wait SET.
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        self::assertFalse($configured->isConnected(), 'never opened for the check');
+        self::assertNull($dedicated->connections()->separateSession());
+        self::assertSame([[], 0], [$fake->settings, $calls->count()]);
+
+        // Connected later: the first write compares the sessions, then the result is kept for these connections.
+        $configured->fetchOne('SELECT 1');
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'not_authed', $this->at(2));
+        self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings);
+        self::assertCount(2, $calls, 'one comparison');
+
+        // A reconnect of the configured connection compares again.
+        $configured->close();
+        $configured->fetchOne('SELECT 1');
+        self::assertTrue($dedicated->connections()->separateSession());
+        self::assertCount(4, $calls);
+
+        $check = DriverManager::getConnection($params);
+        self::assertSame('not_authed', $check->fetchOne('SELECT failure_code FROM ' . HealthDatabase::TABLE . ' WHERE credential_key = ?', [self::KEY]));
+        $check->close();
+        $configured->close();
+    }
+
+    public function testTheSameSessionFoundOnTheFirstWriteIsNeverWrittenOn(): void
+    {
+        [$configured, $fake] = $this->fakeMySql('slack-kit-health-same.sqlite');
+        $logger              = new RecordingLogger();
+        $dedicated           = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true, $logger, static fn (Connection $c): string => '42');
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        self::assertFalse($dedicated->connections()->isShared(), 'not comparable when it was built');
+
+        $configured->fetchOne('SELECT 1');
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertFalse($dedicated->markRevoked(self::KEY, 'token_revoked', $this->at(1)));
+        $dedicated->forget(self::KEY);
+
+        self::assertFalse($dedicated->connections()->separateSession());
+        self::assertSame(['warning', 'debug', 'debug'], array_map(static fn (array $r): string => $r['level'], $logger->records), 'no exception to the host, a warning once');
+        self::assertStringContainsString('same database session', $logger->records[0]['message']);
+        self::assertSame([], $fake->settings, 'never a SET on that session');
+        $rows = iterator_to_array($dedicated->rows(), false);
+        self::assertCount(1, $rows, 'the report reads under the shared rules');
+        self::assertSame([self::NOW, null, null], [$rows[0]->lastSuccessAt, $rows[0]->lastFailureAt, $rows[0]->revokedAt], 'nothing written once the same session was found');
+
+        // In a host transaction the report still reads in a savepoint of the configured connection.
+        $configured->beginTransaction();
+        self::assertCount(1, iterator_to_array($dedicated->rows(), false));
+        $configured->rollBack();
+        $configured->close();
+    }
+
+    public function testALazyConfiguredConnectionIsCheckedOnTheRealDatabase(): void
+    {
+        $sql        = [];
+        $hook       = new SqlHookMiddleware();
+        $hook->hook = static function (string $statement) use (&$sql): void {
+            $sql[] = $statement;
+        };
+        $configured = HealthDatabase::connect($hook);
+        $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        $sets = static fn (array $sql): array => array_values(array_filter($sql, static fn (string $s): bool => str_starts_with($s, 'SET SESSION')));
+        self::assertSame([], $sets($sql), 'unchecked: no lock wait SET');
+        self::assertFalse($configured->isConnected());
+
+        $configured->fetchOne('SELECT 1');
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertTrue($dedicated->connections()->separateSession(), 'a separate session on every platform');
+        $mysql = $configured->getDatabasePlatform() instanceof AbstractMySQLPlatform;
+        self::assertSame($mysql ? ['SET SESSION innodb_lock_wait_timeout = 2'] : [], $sets($sql));
+        self::assertSame('invalid_auth', $this->row()->failureCode);
+        $configured->close();
+    }
+
+    /**
+     * A lazy (not connected) SQLite connection that reports MySQL, on a fresh copy of the test table.
+     *
+     * @return array{Connection, FakePlatformMiddleware, array<string, mixed>}
+     */
+    private function fakeMySql(string $file): array
+    {
+        $fake          = new FakePlatformMiddleware(new MySQLPlatform());
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([$fake]);
+        $params = ['driver' => 'pdo_sqlite', 'path' => sys_get_temp_dir() . '/' . $file];
+        $setup  = DriverManager::getConnection($params);
+        HealthDatabase::reset($setup);
+        $setup->close();
+
+        return [DriverManager::getConnection($params, $configuration), $fake, $params];
     }
 
     public function testARealMySqlLockWaitGivesUpInsteadOfHangingTheRequest(): void

@@ -6,61 +6,63 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.14.1] - 2026-12-27](#1141---2026-12-27)
   - [Fixed](#fixed)
+  - [Changed](#changed)
+- [[1.14.1] - 2026-12-27](#1141---2026-12-27)
+  - [Fixed](#fixed-1)
 - [[1.14.0] - 2026-12-27](#1140---2026-12-27)
   - [Added (credential health)](#added-credential-health)
 - [[1.13.1] - 2026-12-27](#1131---2026-12-27)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
   - [Security](#security)
   - [Documentation](#documentation)
 - [[1.13.0] - 2026-12-27](#1130---2026-12-27)
   - [Added](#added)
-  - [Changed](#changed)
+  - [Changed](#changed-1)
   - [Security](#security-1)
 - [[1.12.1] - 2026-12-19](#1121---2026-12-19)
-  - [Fixed](#fixed-2)
-  - [Changed](#changed-1)
+  - [Fixed](#fixed-3)
+  - [Changed](#changed-2)
 - [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added-1)
 - [[1.11.0] - 2026-12-16](#1110---2026-12-16)
   - [Added](#added-2)
 - [[1.10.0] - 2026-12-14](#1100---2026-12-14)
   - [Added](#added-3)
-  - [Changed](#changed-2)
+  - [Changed](#changed-3)
 - [[1.9.0] - 2026-12-14](#190---2026-12-14)
   - [Added](#added-4)
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-5)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
-  - [Fixed](#fixed-3)
-  - [Changed](#changed-3)
+  - [Fixed](#fixed-4)
+  - [Changed](#changed-4)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-6)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed-4)
+  - [Fixed](#fixed-5)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-7)
-  - [Changed](#changed-4)
-  - [Fixed](#fixed-5)
+  - [Changed](#changed-5)
+  - [Fixed](#fixed-6)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation-1)
 - [[1.5.0] - 2026-11-17](#150---2026-11-17)
-  - [Changed](#changed-5)
+  - [Changed](#changed-6)
   - [Demo](#demo)
 - [[1.4.0] - 2026-11-15](#140---2026-11-15)
   - [Added (spec 237, T000b: identities per workspace, link from a click)](#added-spec-237-t000b-identities-per-workspace-link-from-a-click)
-  - [Changed](#changed-6)
+  - [Changed](#changed-7)
   - [Security](#security-2)
 - [[1.3.0] - 2026-11-14](#130---2026-11-14)
   - [Added (spec 237, T000a: several workspaces)](#added-spec-237-t000a-several-workspaces)
   - [Added (spec 237, T000c: message updates)](#added-spec-237-t000c-message-updates)
-  - [Changed](#changed-7)
+  - [Changed](#changed-8)
   - [Security](#security-3)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-6)
-  - [Changed](#changed-8)
+  - [Fixed](#fixed-7)
+  - [Changed](#changed-9)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-8)
   - [Documentation](#documentation-2)
@@ -75,6 +77,24 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Fixed
+
+- Credential health: when the configured connection was not connected yet as the separate session was opened, the
+  session ids are now compared on the first write after it connects (and again after a reconnect of either
+  connection). Until then the MySQL / MariaDB `innodb_lock_wait_timeout` is not set. If the separate session turns out
+  to be the configured connection's session, the outcome is not written and a `warning` is logged (then `debug`); the
+  host gets no exception, and the report reads under the shared-connection rules.
+
+### Changed
+
+- Credential health: the warning logged when clearing the client secret's outcome fails, after the app credentials
+  were saved, now reads `Slack client secret health outcome could not be cleared after the app credentials changed`
+  (it said `could not be recorded`).
+- Documentation: on PHP-FPM the separate health session is opened per request that records an outcome (count it in
+  `max_connections` and poolers per concurrent request, not per process); hosts whose tests use DAMA's static
+  connection should set `health.enabled: false` in the test environment, or expect health rows written outside the
+  DAMA transaction.
 
 ## [1.14.1] - 2026-12-27
 

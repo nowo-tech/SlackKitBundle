@@ -50,7 +50,8 @@ final readonly class CredentialHealthSettingsListener
         try {
             $this->store->forget(CredentialHealthKeys::clientSecret($this->defaultApp));
         } catch (Throwable $e) {
-            $this->logger->warning('Slack credential health outcome could not be recorded ({exception_class}).', ['exception_class' => ExceptionClass::of($e)]);
+            // 1.14.2 (audit ZRD-I3): the store failed to delete the recorded outcome; nothing was recorded here.
+            $this->logger->warning('Slack client secret health outcome could not be cleared after the app credentials changed ({exception_class}).', ['exception_class' => ExceptionClass::of($e)]);
         }
     }
 }

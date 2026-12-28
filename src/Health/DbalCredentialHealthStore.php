@@ -38,7 +38,8 @@ use function preg_match;
  * writers stay correct) or, for a first outcome, an `INSERT` whose duplicate-key failure (a concurrent first write)
  * reads the row again. Every statement autocommits on its own; on PostgreSQL it runs in its own short transaction with
  * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), and on MySQL / MariaDB the dedicated session's
- * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s, so a write never hangs a request. Failures
+ * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s once it is confirmed to be another session
+ * than the configured one (1.14.2), so a write never hangs a request. Failures
  * are thrown to the recorder, which logs them. Dates are Unix seconds (BIGINT) on every platform. Stateless: nothing
  * is kept between calls but the connection.
  */
@@ -69,6 +70,8 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      * @param bool $dedicated whether to write on a dedicated session of that connection's database (false when
      *                        `health.connection` is set explicitly: that connection is used as is)
      * @param LoggerInterface $logger PSR-3 logger (skipped writes)
+     * @param (Closure(Connection): ?string)|null $sessionId server session id of a connection (tests; default
+     *                                                       {@see CredentialHealthConnection::sessionId()})
      *
      * @throws InvalidArgumentException when the table name is malformed
      */
@@ -77,11 +80,12 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         private string $table = self::DEFAULT_TABLE,
         bool $dedicated = false,
         private LoggerInterface $logger = new NullLogger(),
+        ?Closure $sessionId = null,
     ) {
         if (preg_match(self::TABLE_PATTERN, $table) !== 1) {
             throw new InvalidArgumentException('Invalid Slack Kit credential health table name.');
         }
-        $this->connections = new CredentialHealthConnection($connection, $dedicated);
+        $this->connections = new CredentialHealthConnection($connection, $dedicated, $sessionId);
     }
 
     /**
@@ -256,7 +260,11 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     public function rows(): iterable
     {
         $connection = $this->connections->get();
-        $sql        = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
+        if ($this->connections->separateSession() === false) {
+            // The dedicated connection reported the host's session (1.14.2): read under the shared rules.
+            $connection = $this->connections->configured();
+        }
+        $sql = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
         if (!$connection->isTransactionActive()) {
             $rows = $connection->fetchAllAssociative($sql);
         } else {
@@ -299,11 +307,21 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
-     * The connection to write on, or null (logged) when it is shared with the host and inside a transaction.
+     * The connection to write on, or null (logged) when it is shared with the host and inside a transaction, or when
+     * the dedicated connection turned out to be the host's session (1.14.2, audit ZRD-L1).
      */
     private function writable(): ?Connection
     {
         $connection = $this->connections->get();
+        if ($this->connections->separateSession() === false) {
+            // Once per check at warning (the host's session must never be written on), then at debug.
+            $this->logger->log(
+                $this->connections->firstSameSession() ? LogLevel::WARNING : LogLevel::DEBUG,
+                'Slack credential health outcome not written: the dedicated health connection reported the same database session as the configured connection.',
+            );
+
+            return null;
+        }
         if ($connection->isTransactionActive()) {
             // Once per process at notice (a configuration to fix), then at debug: never a log line per Slack call.
             $this->logger->log(
@@ -363,8 +381,9 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     private function atomically(Connection $connection, Closure $write): int
     {
         $platform = $connection->getDatabasePlatform();
-        if ($platform instanceof AbstractMySQLPlatform && !$this->connections->isShared()) {
-            // 1.14.1: bound the row lock wait of the dedicated session (never set on a connection shared with the host).
+        if ($platform instanceof AbstractMySQLPlatform && $this->connections->separateSession() === true) {
+            // 1.14.1: bound the row lock wait of the dedicated session; 1.14.2: only once it is confirmed to be another
+            // session than the configured one (never set on a connection shared with the host, nor while unchecked).
             $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
         }
         if (!$platform instanceof PostgreSQLPlatform) {
