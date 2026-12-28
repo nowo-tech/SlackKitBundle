@@ -38,7 +38,8 @@ use function preg_match;
  * writers stay correct) or, for a first outcome, an `INSERT` whose duplicate-key failure (a concurrent first write)
  * reads the row again. Every statement autocommits on its own; on PostgreSQL it runs in its own short transaction with
  * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), and on MySQL / MariaDB the dedicated session's
- * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s, so a write never hangs a request. Failures
+ * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s (before the session check, for each write only,
+ * restoring the previous value: 1.14.2), so a write never hangs a request. Failures
  * are thrown to the recorder, which logs them. Dates are Unix seconds (BIGINT) on every platform. Stateless: nothing
  * is kept between calls but the connection.
  */
@@ -69,6 +70,8 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      * @param bool $dedicated whether to write on a dedicated session of that connection's database (false when
      *                        `health.connection` is set explicitly: that connection is used as is)
      * @param LoggerInterface $logger PSR-3 logger (skipped writes)
+     * @param (Closure(Connection): ?string)|null $sessionId server session id of a connection (tests; default
+     *                                                       {@see CredentialHealthConnection::sessionId()})
      *
      * @throws InvalidArgumentException when the table name is malformed
      */
@@ -77,11 +80,12 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         private string $table = self::DEFAULT_TABLE,
         bool $dedicated = false,
         private LoggerInterface $logger = new NullLogger(),
+        ?Closure $sessionId = null,
     ) {
         if (preg_match(self::TABLE_PATTERN, $table) !== 1) {
             throw new InvalidArgumentException('Invalid Slack Kit credential health table name.');
         }
-        $this->connections = new CredentialHealthConnection($connection, $dedicated);
+        $this->connections = new CredentialHealthConnection($connection, $dedicated, $sessionId);
     }
 
     /**
@@ -256,7 +260,11 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     public function rows(): iterable
     {
         $connection = $this->connections->get();
-        $sql        = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
+        if ($this->connections->separateSession() === false) {
+            // The dedicated connection reported the host's session (1.14.2): read under the shared rules.
+            $connection = $this->connections->configured();
+        }
+        $sql = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
         if (!$connection->isTransactionActive()) {
             $rows = $connection->fetchAllAssociative($sql);
         } else {
@@ -299,11 +307,17 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
-     * The connection to write on, or null (logged) when it is shared with the host and inside a transaction.
+     * The connection to write on, or null (logged) when it is shared with the host and inside a transaction, or when
+     * the dedicated connection turned out to be the host's session (1.14.2, audit ZRD-L1).
      */
     private function writable(): ?Connection
     {
         $connection = $this->connections->get();
+        if ($this->connections->separateSession() === false) {
+            $this->refuseSameSession();
+
+            return null;
+        }
         if ($connection->isTransactionActive()) {
             // Once per process at notice (a configuration to fix), then at debug: never a log line per Slack call.
             $this->logger->log(
@@ -318,6 +332,18 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
+     * Logs a write refused because the dedicated connection reported the host's session: once per check at warning
+     * (the host's session must never be written on), then at debug.
+     */
+    private function refuseSameSession(): void
+    {
+        $this->logger->log(
+            $this->connections->firstSameSession() ? LogLevel::WARNING : LogLevel::DEBUG,
+            'Slack credential health outcome not written: the dedicated health connection reported the same database session as the configured connection.',
+        );
+    }
+
+    /**
      * The stored row of a credential, by a plain (non-locking) read.
      */
     private function find(Connection $connection, string $key): ?CredentialHealthRow
@@ -328,7 +354,7 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     }
 
     /**
-     * Inserts a first row; false when a concurrent writer inserted it first (duplicate key).
+     * Inserts a first row; false when a concurrent writer inserted it first (duplicate key) or the write was refused.
      *
      * @param array<string, int|string|null> $row
      */
@@ -336,35 +362,43 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     {
         $table = $this->table;
         try {
-            $this->atomically($connection, static fn (Connection $c): int => (int) $c->insert($table, $row));
+            return $this->atomically($connection, static fn (Connection $c): int => (int) $c->insert($table, $row)) !== null;
         } catch (UniqueConstraintViolationException) {
             return false;
         }
-
-        return true;
     }
 
     /**
-     * One write statement; the number of rows it changed.
+     * One write statement; the number of rows it changed, null when the write was refused.
      *
      * @param list<int|string|null> $params
      * @param list<ParameterType> $types
      */
-    private function statement(Connection $connection, string $sql, #[SensitiveParameter] array $params, array $types): int
+    private function statement(Connection $connection, string $sql, #[SensitiveParameter] array $params, array $types): ?int
     {
         return $this->atomically($connection, static fn (Connection $c): int => (int) $c->executeStatement($sql, $params, $types));
     }
 
     /**
-     * Runs a write on its own: autocommit, or on PostgreSQL a short transaction with `SET LOCAL lock_timeout`.
+     * Runs a write on its own: autocommit, or on PostgreSQL a short transaction with `SET LOCAL lock_timeout`; null
+     * (logged) when the session check now finds the host's session (audit ZRF-I1).
      *
      * @param Closure(Connection): int $write
      */
-    private function atomically(Connection $connection, Closure $write): int
+    private function atomically(Connection $connection, Closure $write): ?int
     {
+        $separate = $this->connections->separateSession();
+        if ($separate === false) {
+            $this->refuseSameSession();
+
+            return null;
+        }
         $platform = $connection->getDatabasePlatform();
         if ($platform instanceof AbstractMySQLPlatform && !$this->connections->isShared()) {
-            // 1.14.1: bound the row lock wait of the dedicated session (never set on a connection shared with the host).
+            if ($separate !== true) {
+                return self::boundedMySqlWrite($connection, $write);
+            }
+            // 1.14.1: bound the row lock wait of the dedicated session, confirmed to be another session (1.14.2).
             $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
         }
         if (!$platform instanceof PostgreSQLPlatform) {
@@ -376,6 +410,23 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
 
             return $write($c);
         });
+    }
+
+    /**
+     * A MySQL / MariaDB write on a session not checked yet (1.14.2, audit ZRF-L1): the lock wait is bounded for this
+     * write only, and the session's previous value is restored afterwards (`DEFAULT` when it could not be read).
+     *
+     * @param Closure(Connection): int $write
+     */
+    private static function boundedMySqlWrite(Connection $connection, Closure $write): int
+    {
+        $saved = $connection->fetchOne('SELECT @@SESSION.innodb_lock_wait_timeout');
+        $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
+        try {
+            return $write($connection);
+        } finally {
+            $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . (is_numeric($saved) ? (string) (int) $saved : 'DEFAULT'));
+        }
     }
 
     /**

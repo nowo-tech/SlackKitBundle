@@ -69,6 +69,17 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   configured connection is already open, the dedicated one must report another server session id
   (`CONNECTION_ID()` / `pg_backend_pid()`); otherwise the shared rules above apply. The parameters come from DBAL's
   `Connection::getParams()` (`@internal` in DBAL, public in 3.8 and 4, pinned by a test).
+- **Lazy configured connection** (1.14.2, audit ZRD-L1): when the configured connection is not connected yet, the
+  ids are compared on the first write after it connects; the result is kept for the pair of native connections it
+  compared (weak references), so a reconnect of either side compares again, and a match is read twice before it
+  counts (PgBouncer transaction pooling, ProxySQL and primary / replica connections can report coincidental ids).
+  Until checked, each MySQL / MariaDB write sets `innodb_lock_wait_timeout = 2` for that write only and restores the
+  previous value. A match means no write (also re-checked right before each statement; logged at `warning` once, then
+  `debug`; no exception) and the report reads under the shared rules.
+- **Auto-commit** (1.14.2): the dedicated connection always runs with auto-commit on, also when the configured
+  connection's Configuration has `auto_commit: false`, so a write never stays in an uncommitted implicit transaction.
+- **Connection count**: one dedicated connection per long-running worker process; on PHP-FPM one per request that
+  records an outcome (count concurrent requests in `max_connections` and poolers).
 - **Read first, decide in PHP**: each outcome reads the row with a plain `SELECT` (no lock) and decides whether a write
   is due. A throttled call (the same outcome within a minute) is one read and no write, no lock.
 - **Throttle**: the same outcome is written at most once a minute per credential.
@@ -81,7 +92,8 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
 - **Lock timeout** (audit ZRB-M1): on PostgreSQL every write runs in its own short transaction with
   `SET LOCAL lock_timeout = '2s'`, so a write waiting for another session's row lock gives up (logged) instead of
   hanging the request. On MySQL / MariaDB each write is one autocommit statement on a primary-key row, and the
-  dedicated session sets `innodb_lock_wait_timeout = 2` before it (1.14.1; never on a shared connection).
+  dedicated session sets `innodb_lock_wait_timeout = 2` before it (1.14.1; never on a shared connection; before the
+  session check of 1.14.2, for that write only, restoring the previous value).
 - **Revocation**: conditional `UPDATE … WHERE revoked_at IS NULL` (or the `INSERT` of a first row carrying the
   revocation); exactly one worker moves the row and dispatches `CredentialRevokedEvent`, whether the evidence is a
   `token_revoked` / `account_inactive` answer or an `app_uninstalled` / `tokens_revoked` event. The dispatch comes

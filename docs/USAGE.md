@@ -1117,7 +1117,7 @@ conditional write. The "Add to Slack" callback records the default app's client 
 instance token's report reads the store's `revokedAt` when the store keeps it.
 
 Writes go through a dedicated DBAL session of the configured connection's database (one extra connection per worker
-process), never inside a transaction of the host ([CONCURRENCY.md](CONCURRENCY.md#credential-health-outcomes-114)).
+process; on PHP-FPM, per request that records an outcome), never inside a transaction of the host ([CONCURRENCY.md](CONCURRENCY.md#credential-health-outcomes-114)).
 
 Known gaps:
 

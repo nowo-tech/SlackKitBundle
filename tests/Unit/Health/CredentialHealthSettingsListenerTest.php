@@ -50,6 +50,7 @@ final class CredentialHealthSettingsListenerTest extends TestCase
         (new CredentialHealthSettingsListener($store, 'slack', 'default', $logger))(new SettingsChangedEvent('slack', ['client_id']));
 
         $logged = (string) json_encode($logger->records);
+        self::assertSame(['Slack client secret health outcome could not be cleared after the app credentials changed ({exception_class}).'], $logger->messages());
         self::assertStringContainsString(RuntimeException::class, $logged);
         self::assertStringNotContainsString('hunter2', $logged);
     }

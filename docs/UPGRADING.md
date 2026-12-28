@@ -44,6 +44,25 @@ are listed per target version.
 
 ## Unreleased
 
+From **1.14.1**: no breaking change, no new option, no schema change.
+
+- Credential health, configured connection not yet connected when the health session is opened (lazy connections):
+  the two session ids are compared on the first write after it connects (a match is read twice before it counts).
+  Until then, each MySQL / MariaDB write sets `innodb_lock_wait_timeout = 2` for that write only and restores the
+  session's previous value afterwards. If the health session turns out to be the same database session, the outcome
+  is not written and a `warning` is logged once (`Slack credential health outcome not written: …`), then `debug`; no
+  exception reaches your code.
+- The health session always runs with auto-commit on, also when your connection uses `auto_commit: false`
+  (DoctrineBundle); your connection's configuration is not changed.
+- Behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, two connections can report the
+  same session id by coincidence: if the warning above shows up there without a reason, point `health.connection` at
+  a connection your code does not wrap in transactions.
+- The warning for a failed clear of the client secret's outcome (after saving the app credentials) now reads
+  `Slack client secret health outcome could not be cleared after the app credentials changed`; update log alerts
+  that matched `could not be recorded` for that case.
+- PHP-FPM: the health session is opened per request that records an outcome, not once per process; see
+  [Connections](#credential-health-114). Tests with DAMA's static connection: see the same section.
+
 ## To 1.14.1
 
 From **1.14.0**:
@@ -109,6 +128,16 @@ dependency, framework-free) and is **on by default** (`health.enabled: true`):
   that makes Slack calls, against `max_connections` and poolers. If you set `health.connection` explicitly, that
   connection is used as is: it must be one your code does not wrap in transactions (outcome writes are skipped,
   logged at `notice`, while it is inside one).
+  - **PHP-FPM** (and any SAPI that rebuilds the container per request): the dedicated connection lives for one
+    request. It is opened by the first outcome write (or report read) of a request and closed when the request ends,
+    so count up to one extra connection per concurrent request that makes Slack calls (at most `pm.max_children` per
+    pool), and expect one extra connect per such request through PgBouncer / ProxySQL. Long-running workers
+    (FrankenPHP worker mode, RoadRunner, Messenger consumers) open it once per process.
+- **Tests with DAMA** (`dama/doctrine-test-bundle` 8 and later, static driver): the dedicated connection gets DAMA's
+  static session, the one the test's connection uses. Outcomes written before the test's connection is opened join
+  the DAMA transaction (rolled back with the test); once it is open, the session check finds the same session and
+  later writes are refused, each check logging a `warning`. Set `health.enabled: false` in the test environment
+  (`when@test`).
 - **doctrine/dbal**: 1.14 declares `conflict: doctrine/dbal <3.8` (the store needs DBAL 3.8 / 4 APIs). A host on an
   older DBAL cannot install 1.14 even with `health.enabled: false`: upgrade DBAL to ^3.8 or ^4 first, or stay on
   1.13.x. Hosts without doctrine/dbal are not affected.

@@ -11,8 +11,10 @@ use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use PDO;
 use Throwable;
+use WeakReference;
 
 use function is_array;
+use function is_object;
 use function is_scalar;
 use function is_string;
 use function str_starts_with;
@@ -34,6 +36,17 @@ use function substr;
  * session id (MySQL / MariaDB `CONNECTION_ID()`, PostgreSQL `pg_backend_pid()`); if it does not, the configured
  * connection is used under the shared rules. The parameters come from DBAL's `Connection::getParams()` (marked
  * `@internal` by DBAL, public in DBAL 3.8 and 4; pinned by a test): no public API exposes them.
+ *
+ * 1.14.2 (audit ZRD-L1): when the configured connection was not connected yet while the dedicated one was built, the
+ * session ids could not be compared then. {@see self::separateSession()} compares them before each write, once both
+ * are connected: until then the session is unchecked (the store bounds the MySQL / MariaDB lock wait per write and
+ * restores it), and a dedicated connection that reports the host's session is never written on. The result is kept for the pair of
+ * native (driver) connections it compared, held through {@see WeakReference}: a reconnect of either side (a new native
+ * connection) runs the check again, and a closed one is never kept alive nor mistaken for a new one. No request data.
+ * A matching id is read twice before it counts (audit ZRF-L2). Behind PgBouncer in transaction pooling, ProxySQL or a
+ * primary / replica connection, two client connections can report the same id by coincidence (or different ids for
+ * one session): the check is a guard, not a proof. The dedicated connection always runs with auto-commit on
+ * (audit ZRF-M1), whatever the configured connection's Configuration says.
  */
 final class CredentialHealthConnection
 {
@@ -42,6 +55,14 @@ final class CredentialHealthConnection
 
     /** Whether a skipped write was already reported at `notice` by this process. */
     private bool $skipReported = false;
+
+    /**
+     * The last session check (1.14.2): the native connections it compared (weak references), whether their sessions
+     * differ, and whether a same-session result was already reported at `warning`.
+     *
+     * @var array{configured: WeakReference<object>, own: WeakReference<object>, separate: bool, reported: bool}|null
+     */
+    private ?array $check = null;
 
     /**
      * @param Connection $configured the configured connection (`health.connection`, default the default connection)
@@ -83,6 +104,48 @@ final class CredentialHealthConnection
         }
         // @igor-ignore - Process-level "already reported" flag of a configuration notice; no request data.
         $this->skipReported = true;
+
+        return true;
+    }
+
+    /**
+     * Whether the dedicated connection is confirmed to be another server session than the configured one (1.14.2,
+     * audit ZRD-L1): true when the ids differ (or cannot be read, as when the connection was built), false when they
+     * match, null while the configured connection is not connected (unchecked; never opened for the check) or when
+     * the configured connection itself is in use. Connects the dedicated connection; compares again after a reconnect
+     * of either side.
+     */
+    public function separateSession(): ?bool
+    {
+        $own = $this->get();
+        if ($own === $this->configured || !$this->configured->isConnected()) {
+            return null;
+        }
+        $configuredNative = self::native($this->configured);
+        $ownNative        = self::native($own);
+        $check            = $this->check;
+        if ($check !== null && $check['configured']->get() === $configuredNative && $check['own']->get() === $ownNative) {
+            return $check['separate'];
+        }
+        $probe = $this->sessionId ?? self::sessionId(...);
+        $id    = $probe($this->configured);
+        // A match is confirmed by a second read of both ids before it is kept (audit ZRF-L2).
+        $separate = $id === null || $probe($own) !== $id || $probe($this->configured) !== $probe($own);
+        $this->remember($configuredNative, $ownNative, $separate);
+
+        return $separate;
+    }
+
+    /**
+     * True the first time the current same-session result is reported (`warning`), false afterwards (`debug`).
+     */
+    public function firstSameSession(): bool
+    {
+        if ($this->check === null || $this->check['reported']) {
+            return false;
+        }
+        // @igor-ignore - Process-level "already reported" flag of the current session check; no request data.
+        $this->check['reported'] = true;
 
         return true;
     }
@@ -148,11 +211,12 @@ final class CredentialHealthConnection
         if ($this->configured->isConnected()) {
             $probe      = $this->sessionId ?? self::sessionId(...);
             $configured = $probe($this->configured);
-            if ($configured !== null && $probe($own) === $configured) {
+            if ($configured !== null && $probe($own) === $configured && $probe($this->configured) === $probe($own)) {
                 $own->close();
 
                 return $this->configured;
             }
+            $this->remember(self::native($this->configured), self::native($own), true);
         }
 
         return $own;
@@ -166,6 +230,25 @@ final class CredentialHealthConnection
         return $this->get() === $this->configured;
     }
 
+    /**
+     * Keeps a session check result for the pair of native connections it compared.
+     */
+    private function remember(object $configured, object $own, bool $separate): void
+    {
+        // @igor-ignore - Session check result keyed to the native connections it compared (weak references); no request data.
+        $this->check = ['configured' => WeakReference::create($configured), 'own' => WeakReference::create($own), 'separate' => $separate, 'reported' => false];
+    }
+
+    /**
+     * The native (driver) connection, or the DBAL connection when the driver hands back a resource.
+     */
+    private static function native(Connection $connection): object
+    {
+        $native = $connection->getNativeConnection();
+
+        return is_object($native) ? $native : $connection;
+    }
+
     private static function open(Connection $configured): ?Connection
     {
         $params = self::nonPersistent($configured->getParams());
@@ -174,9 +257,14 @@ final class CredentialHealthConnection
             return null;
         }
         try {
-            return DriverManager::getConnection($params, $configured->getConfiguration());
+            $own = DriverManager::getConnection($params, $configured->getConfiguration());
         } catch (Throwable) {
             return null;
         }
+        // 1.14.2 (audit ZRF-M1): a host Configuration with auto_commit false (DoctrineBundle `auto_commit: false`) would
+        // open an implicit transaction that is never committed; the shared Configuration itself is left untouched.
+        $own->setAutoCommit(true);
+
+        return $own;
     }
 }
