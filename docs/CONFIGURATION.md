@@ -605,9 +605,14 @@ consumers). On PHP-FPM the dedicated session is opened per request that records 
 the request: count up to one extra connection per concurrent request that makes Slack calls in `max_connections`
 and in poolers (PgBouncer, ProxySQL).
 
-Tests: with DAMA's static driver (`dama/doctrine-test-bundle`) the dedicated session is outside the DAMA transaction
-of the test's connection. Set `health.enabled: false` in the test environment, or expect the health connection (and
-its rows) outside that transaction.
+Tests: with DAMA's static driver (`dama/doctrine-test-bundle` 8 and later) the dedicated connection gets DAMA's static
+session, the one the test's connection uses. Outcomes written before the test's connection is opened join the DAMA
+transaction; once it is open, later writes are refused and logged at `warning`. Set `health.enabled: false` in
+`when@test`.
+
+Session check: behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, two connections
+can report the same session id by coincidence (a match is read twice before it counts). The dedicated connection
+always runs with auto-commit on, whatever the configured connection's `auto_commit`.
 
 ## notifier
 

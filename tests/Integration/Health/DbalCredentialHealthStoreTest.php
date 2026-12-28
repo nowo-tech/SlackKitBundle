@@ -31,6 +31,7 @@ use Throwable;
 
 use function array_filter;
 use function array_map;
+use function array_shift;
 use function array_values;
 use function iterator_to_array;
 use function microtime;
@@ -379,18 +380,20 @@ final class DbalCredentialHealthStoreTest extends TestCase
             return $c === $configured ? '1' : '2';
         });
 
-        // Not connected yet: the write goes through the dedicated session, unchecked, without the lock wait SET.
+        // Not connected yet: the write goes through the dedicated session, unchecked, its lock wait bounded for the
+        // write only and restored afterwards.
         $dedicated->recordSuccess(self::KEY, $this->at(0));
         self::assertFalse($configured->isConnected(), 'never opened for the check');
         self::assertNull($dedicated->connections()->separateSession());
-        self::assertSame([[], 0], [$fake->settings, $calls->count()]);
+        self::assertSame([['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 50'], 0], [$fake->settings, $calls->count()]);
+        $fake->settings = [];
 
         // Connected later: the first write compares the sessions, then the result is kept for these connections.
         $configured->fetchOne('SELECT 1');
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'not_authed', $this->at(2));
-        self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings);
-        self::assertCount(2, $calls, 'one comparison');
+        self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings, 'confirmed: the plain SET');
+        self::assertCount(2, $calls, 'one comparison (different ids: no second read)');
 
         // A reconnect of the configured connection compares again.
         $configured->close();
@@ -420,7 +423,7 @@ final class DbalCredentialHealthStoreTest extends TestCase
         self::assertFalse($dedicated->connections()->separateSession());
         self::assertSame(['warning', 'debug', 'debug'], array_map(static fn (array $r): string => $r['level'], $logger->records), 'no exception to the host, a warning once');
         self::assertStringContainsString('same database session', $logger->records[0]['message']);
-        self::assertSame([], $fake->settings, 'never a SET on that session');
+        self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 50'], $fake->settings, 'only the unchecked first write, restored; never a SET once the same session was found');
         $rows = iterator_to_array($dedicated->rows(), false);
         self::assertCount(1, $rows, 'the report reads under the shared rules');
         self::assertSame([self::NOW, null, null], [$rows[0]->lastSuccessAt, $rows[0]->lastFailureAt, $rows[0]->revokedAt], 'nothing written once the same session was found');
@@ -442,17 +445,111 @@ final class DbalCredentialHealthStoreTest extends TestCase
         $configured = HealthDatabase::connect($hook);
         $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
         $dedicated->recordSuccess(self::KEY, $this->at(0));
-        $sets = static fn (array $sql): array => array_values(array_filter($sql, static fn (string $s): bool => str_starts_with($s, 'SET SESSION')));
-        self::assertSame([], $sets($sql), 'unchecked: no lock wait SET');
+        $sets  = static fn (array $sql): array => array_values(array_filter($sql, static fn (string $s): bool => str_starts_with($s, 'SET SESSION')));
+        $mysql = $dedicated->connections()->get()->getDatabasePlatform() instanceof AbstractMySQLPlatform;
+        $saved = $mysql ? $dedicated->connections()->get()->fetchOne('SELECT @@SESSION.innodb_lock_wait_timeout') : null;
+        self::assertSame($mysql ? ['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = ' . $saved] : [], $sets($sql), 'unchecked: bounded for the write, then restored');
         self::assertFalse($configured->isConnected());
+        $sql = [];
 
         $configured->fetchOne('SELECT 1');
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
         self::assertTrue($dedicated->connections()->separateSession(), 'a separate session on every platform');
-        $mysql = $configured->getDatabasePlatform() instanceof AbstractMySQLPlatform;
         self::assertSame($mysql ? ['SET SESSION innodb_lock_wait_timeout = 2'] : [], $sets($sql));
         self::assertSame('invalid_auth', $this->row()->failureCode);
         $configured->close();
+    }
+
+    public function testTheDedicatedConnectionCommitsWhateverTheHostAutoCommitSetting(): void
+    {
+        $configuration = new Configuration();
+        $configuration->setAutoCommit(false);
+        $configured = DriverManager::getConnection(HealthDatabase::params(), $configuration); // @phpstan-ignore argument.type
+        $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(0));
+        $dedicated->recordSuccess(self::KEY, $this->at(1));
+
+        $own = $dedicated->connections()->get();
+        self::assertNotSame($configured, $own);
+        self::assertTrue($own->isAutoCommit());
+        self::assertFalse($own->isTransactionActive(), 'no transaction left open');
+        self::assertFalse($configuration->getAutoCommit(), 'the shared Configuration is untouched');
+        // Another session sees both writes.
+        self::assertSame([self::NOW, self::NOW + 1], [$this->row()->lastFailureAt, $this->row()->lastSuccessAt]);
+        $own->close();
+    }
+
+    public function testASingleCoincidentalIdMatchIsNotKept(): void
+    {
+        [$configured] = $this->fakeMySql('slack-kit-health-coincidence.sqlite');
+        $configured->fetchOne('SELECT 1');
+        $ids      = new ArrayObject(['7', '7', '7', '8']);
+        $sequence = static function (Connection $c) use ($ids): string {
+            $queue = $ids->getArrayCopy();
+            $id    = (string) array_shift($queue);
+            $ids->exchangeArray($queue);
+
+            return $id;
+        };
+        $connections = new CredentialHealthConnection($configured, true, $sequence);
+        self::assertFalse($connections->isShared(), 'the resolver\'s second read differed');
+
+        $ids->exchangeArray(['7', '7', '7', '7']);
+        $refused = new CredentialHealthConnection($configured, true, $sequence);
+        self::assertTrue($refused->isShared(), 'a confirmed match falls back to the shared rules');
+        $configured->close();
+    }
+
+    public function testAWriteIsRefusedWhenTheSessionCheckChangesBeforeIt(): void
+    {
+        /** @var ArrayObject<string, Connection> $late */
+        $late       = new ArrayObject();
+        $hook       = new SqlHookMiddleware();
+        $hook->hook = static function (string $sql) use ($late): void {
+            // The configured connection connects between the store's read and its write.
+            $configured = $late['configured'] ?? null;
+            if ($configured instanceof Connection && !$configured->isConnected() && str_starts_with($sql, 'SELECT credential_key')) {
+                $configured->fetchOne('SELECT 1');
+            }
+        };
+        $configured         = HealthDatabase::connect($hook);
+        $late['configured'] = $configured;
+        $logger             = new RecordingLogger();
+        $dedicated          = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true, $logger, static fn (Connection $c): string => '42');
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+
+        self::assertTrue($configured->isConnected());
+        self::assertSame(['warning', 'debug'], array_map(static fn (array $r): string => $r['level'], $logger->records), 'the insert, then the update after the re-read: both refused');
+        self::assertSame([], iterator_to_array($this->store->rows(), false), 'nothing written');
+        $configured->close();
+    }
+
+    public function testARealMySqlLockWaitOfAnUncheckedSessionGivesUp(): void
+    {
+        $configured = HealthDatabase::connect();
+        $dedicated  = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        self::assertNull($dedicated->connections()->separateSession(), 'unchecked');
+        if (!$configured->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            self::assertNotNull($this->row()->lastSuccessAt);
+
+            return;
+        }
+        $before = (string) $dedicated->connections()->get()->fetchOne('SELECT @@SESSION.innodb_lock_wait_timeout');
+        $holder = HealthDatabase::connect();
+        $holder->beginTransaction();
+        $holder->executeStatement('UPDATE ' . HealthDatabase::TABLE . ' SET updated_at = updated_at + 1 WHERE credential_key = ?', [self::KEY]);
+        $started = microtime(true);
+        try {
+            $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+            self::fail('The write must give up after the lock wait timeout.');
+        } catch (Throwable) {
+            self::assertLessThan(10.0, microtime(true) - $started);
+        } finally {
+            $holder->rollBack();
+            $holder->close();
+        }
+        self::assertSame($before, (string) $dedicated->connections()->get()->fetchOne('SELECT @@SESSION.innodb_lock_wait_timeout'), 'restored after the failed write');
     }
 
     /**

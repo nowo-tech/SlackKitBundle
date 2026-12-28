@@ -9,6 +9,7 @@ use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
+use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\ServerVersionProvider;
@@ -17,7 +18,7 @@ use function str_starts_with;
 
 /**
  * DBAL middleware for the local suite: a SQLite connection that reports another platform (PostgreSQL by default, or
- * MySQL) and records (instead of running) `SET …` statements, so the PostgreSQL / MySQL write paths of the credential
+ * MySQL) and records (instead of running) `SET …` statements (a `SELECT @@SESSION.…` reads 50), so the PostgreSQL / MySQL write paths of the credential
  * health store (lock timeouts) run without a database server. The real paths run on those databases in CI.
  */
 final class FakePlatformMiddleware implements Middleware
@@ -47,6 +48,12 @@ final class FakePlatformMiddleware implements Middleware
                     public function __construct(DriverConnection $connection, private readonly FakePlatformMiddleware $middleware)
                     {
                         parent::__construct($connection);
+                    }
+
+                    public function query(string $sql): Result
+                    {
+                        // The session's lock wait, read before an unchecked MySQL write (1.14.2): the server default.
+                        return parent::query(str_starts_with($sql, 'SELECT @@SESSION.') ? 'SELECT 50' : $sql);
                     }
 
                     public function exec(string $sql): int

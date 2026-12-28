@@ -39,10 +39,14 @@ use function substr;
  *
  * 1.14.2 (audit ZRD-L1): when the configured connection was not connected yet while the dedicated one was built, the
  * session ids could not be compared then. {@see self::separateSession()} compares them before each write, once both
- * are connected: until then the session is unchecked (the store skips the MySQL / MariaDB lock wait `SET`), and a
- * dedicated connection that reports the host's session is never written on. The result is kept for the pair of
+ * are connected: until then the session is unchecked (the store bounds the MySQL / MariaDB lock wait per write and
+ * restores it), and a dedicated connection that reports the host's session is never written on. The result is kept for the pair of
  * native (driver) connections it compared, held through {@see WeakReference}: a reconnect of either side (a new native
  * connection) runs the check again, and a closed one is never kept alive nor mistaken for a new one. No request data.
+ * A matching id is read twice before it counts (audit ZRF-L2). Behind PgBouncer in transaction pooling, ProxySQL or a
+ * primary / replica connection, two client connections can report the same id by coincidence (or different ids for
+ * one session): the check is a guard, not a proof. The dedicated connection always runs with auto-commit on
+ * (audit ZRF-M1), whatever the configured connection's Configuration says.
  */
 final class CredentialHealthConnection
 {
@@ -123,9 +127,10 @@ final class CredentialHealthConnection
         if ($check !== null && $check['configured']->get() === $configuredNative && $check['own']->get() === $ownNative) {
             return $check['separate'];
         }
-        $probe    = $this->sessionId ?? self::sessionId(...);
-        $id       = $probe($this->configured);
-        $separate = $id === null || $probe($own) !== $id;
+        $probe = $this->sessionId ?? self::sessionId(...);
+        $id    = $probe($this->configured);
+        // A match is confirmed by a second read of both ids before it is kept (audit ZRF-L2).
+        $separate = $id === null || $probe($own) !== $id || $probe($this->configured) !== $probe($own);
         $this->remember($configuredNative, $ownNative, $separate);
 
         return $separate;
@@ -206,7 +211,7 @@ final class CredentialHealthConnection
         if ($this->configured->isConnected()) {
             $probe      = $this->sessionId ?? self::sessionId(...);
             $configured = $probe($this->configured);
-            if ($configured !== null && $probe($own) === $configured) {
+            if ($configured !== null && $probe($own) === $configured && $probe($this->configured) === $probe($own)) {
                 $own->close();
 
                 return $this->configured;
@@ -252,9 +257,14 @@ final class CredentialHealthConnection
             return null;
         }
         try {
-            return DriverManager::getConnection($params, $configured->getConfiguration());
+            $own = DriverManager::getConnection($params, $configured->getConfiguration());
         } catch (Throwable) {
             return null;
         }
+        // 1.14.2 (audit ZRF-M1): a host Configuration with auto_commit false (DoctrineBundle `auto_commit: false`) would
+        // open an implicit transaction that is never committed; the shared Configuration itself is left untouched.
+        $own->setAutoCommit(true);
+
+        return $own;
     }
 }

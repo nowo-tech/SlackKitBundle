@@ -80,11 +80,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The dedicated health connection always commits its writes, whatever the host's auto_commit setting.
 - Credential health: when the configured connection was not connected yet as the separate session was opened, the
   session ids are now compared on the first write after it connects (and again after a reconnect of either
-  connection). Until then the MySQL / MariaDB `innodb_lock_wait_timeout` is not set. If the separate session turns out
-  to be the configured connection's session, the outcome is not written and a `warning` is logged (then `debug`); the
-  host gets no exception, and the report reads under the shared-connection rules.
+  connection); a matching id is read a second time before it counts. Until the check, each MySQL / MariaDB write sets
+  `innodb_lock_wait_timeout` to 2 s for that write only and restores the previous value afterwards. If the separate
+  session turns out to be the configured connection's session, the outcome is not written and a `warning` is logged
+  (then `debug`); the host gets no exception, and the report reads under the shared-connection rules.
 
 ### Changed
 
@@ -92,9 +94,10 @@ All notable changes to this project are documented here. The format follows
   were saved, now reads `Slack client secret health outcome could not be cleared after the app credentials changed`
   (it said `could not be recorded`).
 - Documentation: on PHP-FPM the separate health session is opened per request that records an outcome (count it in
-  `max_connections` and poolers per concurrent request, not per process); hosts whose tests use DAMA's static
-  connection should set `health.enabled: false` in the test environment, or expect health rows written outside the
-  DAMA transaction.
+  `max_connections` and poolers per concurrent request, not per process). With DAMA's static driver (8 and later)
+  in tests, the separate session is DAMA's static session: outcomes written before the test's connection is opened
+  join the DAMA transaction, later ones are refused with a `warning`; set `health.enabled: false` in `when@test`.
+  Behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, session ids can coincide.
 
 ## [1.14.1] - 2026-12-27
 
