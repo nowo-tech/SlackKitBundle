@@ -600,6 +600,15 @@ written at once; the same outcome at most once a minute per credential (a thrott
 PostgreSQL each write runs with `lock_timeout` 2 s. A failed write is logged at `warning` (exception class only) and
 never breaks the Slack call nor a host transaction ([CONCURRENCY.md](CONCURRENCY.md#credential-health-outcomes-114)).
 
+Connections: "once per process" holds for long-running workers (FrankenPHP worker mode, RoadRunner, Messenger
+consumers). On PHP-FPM the dedicated session is opened per request that records an outcome and closed at the end of
+the request: count up to one extra connection per concurrent request that makes Slack calls in `max_connections`
+and in poolers (PgBouncer, ProxySQL).
+
+Tests: with DAMA's static driver (`dama/doctrine-test-bundle`) the dedicated session is outside the DAMA transaction
+of the test's connection. Set `health.enabled: false` in the test environment, or expect the health connection (and
+its rows) outside that transaction.
+
 ## notifier
 
 With `symfony/notifier` installed and `notifier.enabled: true`, the chat transport factory for
