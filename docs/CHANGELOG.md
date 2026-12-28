@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.14.2] - 2026-12-28](#1142---2026-12-28)
   - [Fixed](#fixed)
   - [Changed](#changed)
 - [[1.14.1] - 2026-12-27](#1141---2026-12-27)
@@ -78,6 +79,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-28
+
 ### Fixed
 
 - The dedicated health connection always commits its writes, whatever the host's auto_commit setting.
@@ -98,6 +101,8 @@ All notable changes to this project are documented here. The format follows
   in tests, the separate session is DAMA's static session: outcomes written before the test's connection is opened
   join the DAMA transaction, later ones are refused with a `warning`; set `health.enabled: false` in `when@test`.
   Behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, session ids can coincide.
+
+[1.14.2]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.14.2
 
 ## [1.14.1] - 2026-12-27
 
@@ -900,5 +905,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.2...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0

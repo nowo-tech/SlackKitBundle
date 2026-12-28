@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.14.2](#to-1142)
 - [To 1.14.1](#to-1141)
   - [To 1.14.1](#to-1141-1)
 - [To 1.14.0](#to-1140)
@@ -43,6 +44,14 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.14.2
+
+From **1.14.1**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
 
 From **1.14.1**: no breaking change, no new option, no schema change.
 
