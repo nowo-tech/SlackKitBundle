@@ -10,6 +10,7 @@ use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\SlackKitBundle\Api\SlackApiClient;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
+use Nowo\SlackKitBundle\DependencyInjection\Compiler\HealthReporterAutoconfigurationPass;
 use Nowo\SlackKitBundle\DependencyInjection\Configuration;
 use Nowo\SlackKitBundle\DependencyInjection\NowoSlackKitExtension;
 use Nowo\SlackKitBundle\Health\CredentialHealthRecorder;
@@ -79,7 +80,10 @@ final class CredentialHealthWiringTest extends TestCase
 
         self::assertTrue($container->hasDefinition(SlackCredentialHealthReporter::class));
         self::assertTrue($container->getDefinition(SlackCredentialHealthReporter::class)->isAutoconfigured());
-        self::assertArrayHasKey(CredentialHealthReporterInterface::class, $container->getAutoconfiguredInstanceof());
+        self::assertArrayNotHasKey(CredentialHealthReporterInterface::class, $container->getAutoconfiguredInstanceof(), 'never registered by the extension: another bundle may do it too');
+        (new HealthReporterAutoconfigurationPass())->process($container);
+        (new HealthReporterAutoconfigurationPass())->process($container);
+        self::assertSame([CredentialHealthReporterInterface::TAG => [[]]], $container->getAutoconfiguredInstanceof()[CredentialHealthReporterInterface::class]->getTags(), 'tagged once');
         (new ResolveInstanceofConditionalsPass())->process($container);
         self::assertArrayHasKey(SlackCredentialHealthReporter::class, $container->findTaggedServiceIds(CredentialHealthReporterInterface::TAG));
 
@@ -132,6 +136,7 @@ final class CredentialHealthWiringTest extends TestCase
 
         self::assertFalse($container->hasDefinition(SlackCredentialHealthReporter::class));
         self::assertFalse($container->hasDefinition(CredentialHealthRecorder::class));
+        (new HealthReporterAutoconfigurationPass())->process($container);
         self::assertArrayNotHasKey(CredentialHealthReporterInterface::class, $container->getAutoconfiguredInstanceof());
         self::assertNull($container->getDefinition(SlackApiClient::class)->getArgument(9));
         (new CredentialHealthStorePass())->process($container); // nothing to do

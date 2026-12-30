@@ -7,7 +7,6 @@ namespace Nowo\SlackKitBundle\DependencyInjection;
 use DateInterval;
 use DateTimeImmutable;
 use LogicException;
-use Nowo\CredentialHealthContract\CredentialHealthReporterInterface;
 use Nowo\FormKitBundle\Form\CsrfOnlyFormFactory;
 use Nowo\InstanceSettingsBundle\Event\SettingsChangedEvent;
 use Nowo\InstanceSettingsBundle\NowoInstanceSettingsBundle;
@@ -541,7 +540,7 @@ final class NowoSlackKitExtension extends Extension implements PrependExtensionI
             $route      = self::SETTINGS_ROUTE;
             $parameters = ['section' => $section];
         }
-        $container->registerForAutoconfiguration(CredentialHealthReporterInterface::class)->addTag(CredentialHealthReporterInterface::TAG);
+        // Tagged by autoconfiguration: Compiler\HealthReporterAutoconfigurationPass (1.14.3).
         $container->setDefinition(SlackCredentialHealthReporter::class, (new Definition(SlackCredentialHealthReporter::class, [
             new Reference(CredentialHealthStoreInterface::class),
             new Reference(SlackAppConfigProviderInterface::class),
