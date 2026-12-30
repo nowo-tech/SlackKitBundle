@@ -264,7 +264,7 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | `src/Settings/SlackAppConfig.php` | App credentials in the settings section (1.13): value object | FR-CFG-002 |
 | `src/Settings/SlackAppConfigProvider.php` | App credentials in the settings section (1.13): default provider | FR-CFG-002 |
 | `src/Settings/SlackAppConfigProviderInterface.php` | App credentials in the settings section (1.13): host-readable port | FR-CFG-002 |
-| `src/Support/ExceptionClass.php` | Loggable class name of a throwable | FR-SEC-001 |
+| `src/Support/ExceptionClass.php` | Loggable class name of a throwable | FR-SEC-002 |
 
 ## Coverage summary
 

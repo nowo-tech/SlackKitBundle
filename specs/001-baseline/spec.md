@@ -127,13 +127,17 @@ Areas introduced by releases after the baseline review; each requirement names t
 - **FR-CFG-001** `src/Settings/SlackKit*`: runtime settings through the `SlackKitConfigProviderInterface` port (1.10, REQ-RUNTIME-004): `default_locale`, `api.*`, `rate_limit.*`, `channels.cache_ttl` / `max_pages` asked on every use, configuration by default, the `slack_kit` Instance Settings section with `runtime_settings.source: instance_settings`, host alias otherwise; every value clamped by the bundle; env-only settings never read from the database; every setting declared in `SlackKitSettings::SETTINGS` and docs/CONFIGURATION.md.
 - **FR-UNFURL-001** `src/Unfurl/`: link unfurling (1.11, SK-UNFURL), opt-in through `ingress.link_unfurl_resolver` (`SlackLinkUnfurlResolverInterface`): a verified `link_shared` event of an installed workspace becomes one `chat.unfurl` call (`SlackUnfurlApiInterface`, bot token of that workspace) with the cards the host returned (`SlackUnfurlCard`, fields cleaned and escaped, `https:` link and image only; `SlackUnfurlTarget`); no card, no Slack call; any failure of the step is logged without URL or token and dropped, never failing the event; a 429 is remembered per workspace; inline ingress gives the resolver a 0.8 s budget (`LinkUnfurler`, audits ZLM, ZLM-v). Tests: `tests/Unit/Unfurl/LinkUnfurlFlowTest.php`, `tests/Unit/Unfurl/UnfurlPiecesTest.php`.
 
+### Logging safety
+
+- **FR-SEC-002** `Support\ExceptionClass` gives the class name of a throwable in a form that is safe to log: an anonymous class name carries a NUL byte followed by a file path, which must not reach the logs.
+
 ### App credentials (1.13)
 
 - **FR-CFG-002** `src/Settings/SlackApp*`: the default app's `app_id`, `client_id` and `client_secret` (encrypted, write-only) can be stored in the Slack settings section; they resolve `db_then_env` as a unit through `SlackAppConfigProviderInterface`, resolved on every use; since 1.13.1 a save that leaves only one or two of them stored is refused.
 
 ### Credential health (1.14, nowo-tech/credential-health-contract)
 
-- **FR-CH-001** `SlackCredentialHealthReporter` (kit `slack-kit`) reports the default app's client secret, the instance bot token and each workspace bot token with a recorded call, under stable keys (`CredentialHealthKeys`); one query, no outbound call; `health.enabled` (default `true`).
+- **FR-CH-001** `SlackCredentialHealthReporter` (kit `slack-kit`) reports the default app's client secret, the instance bot token and each workspace bot token with a recorded call, under stable keys (`CredentialHealthKeys`); one query on the outcome table plus the app credentials and instance installation reads, no outbound call; `health.enabled` (default `true`).
 - **FR-CH-002** The Web API client records the outcome of each call that used a bot token (`CredentialHealthRecorder`, `CredentialHealthStoreInterface`; DBAL table `slack_kit_credential_health` or a null store): changes at once, the same outcome at most once a minute, `CredentialRevokedEvent` once per transition; a recording failure never breaks the call.
 - **FR-CH-003** Health writes use a separate database session and never join a host transaction (`CredentialHealthConnection`, `ServerSession`); when a separate session cannot be used, the store skips writes inside a transaction.
 - **FR-CH-004** Saving new app credentials forgets the recorded client secret outcome (`CredentialHealthSettingsListener`, `ForgettableCredentialHealthStoreInterface`, 1.14.1).
