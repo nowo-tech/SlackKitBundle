@@ -206,7 +206,7 @@ find src -type f | wc -l
 
 The **Total production sources** row in `code-inventory.md` must match this count.
 
-In **SlackKitBundle**, the baseline inventory covers **90/90** files under `src/` (82 PHP files + 7 translation catalogues + 1 Twig template) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
+In **SlackKitBundle**, the baseline inventory covers **171/171** files under `src/` (163 PHP files + 7 translation catalogues + 1 Twig template) — see [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md).
 
 ---
 

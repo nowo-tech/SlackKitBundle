@@ -266,7 +266,7 @@ Changes apply on the next use, without a cache clear or a worker restart.
   record no app id of their own (the default installation of the section). Save all three, or remove all three to go
   back to the environment.
 - **Other apps** (`apps.<name>` other than `default_app`) keep their configured values.
-- **Host OAuth flows** (e.g. Symfony Beacon's user OAuth): read the client from
+- **Host OAuth flows** (for example a host's user OAuth): read the client from
   `Nowo\SlackKitBundle\Settings\SlackAppConfigProviderInterface` (`isOAuthReady()`, `clientId()`, `clientSecret()`,
   `source()`) on every use instead of the environment variables. `clientSecret()` is a server-side API: send it to
   Slack only, never render or log it.
@@ -515,7 +515,7 @@ To link identities from clicks:
 1. Implement `SlackIdentityLinksInterface` on your identity store (one row per account and workspace, unique
    (workspace, member), exact comparison; `findLinkByAccount()` / `removeLink()` keep acting on the default
    installation's workspace; `saveLink()` throws `SlackIdentityConflictException` for a pair another account holds,
-   never replaces it) and extend `SlackIdentityLinksContractTestCase`. Beacon migrates `User::$slackUserId` into
+   never replaces it) and extend `SlackIdentityLinksContractTestCase`. The host application migrates `User::$slackUserId` into
    that table as the identity of the default installation.
 2. Implement `SlackVerifiedEmailCheckerInterface` (verified e-mails only).
 3. Configure `linking.from_click` (`enabled`, `email_checker`, `manage_route`, optionally `layout`), grant the Slack app
@@ -724,10 +724,10 @@ request fail with 500. There is no `ingress.replay_cache_pool` option.
 
 - **Unsigned JSON values** (posted before the app signed its buttons): set `interactions.legacy_value_key`,
   `legacy_action_map` and `legacy_until`. Use the **same** `legacy_until` instant the app already used (for
-  symfony-beacon: its 1.122.1 deploy + 30 days), so the adoption does not reset the window. It must be a strict UTC
+  The host application: its 1.122.1 deploy + 30 days), so the adoption does not reset the window. It must be a strict UTC
   instant such as `2026-12-05T00:00:00Z` (a literal in another form fails the build; an environment value in another
   form turns legacy off). Mapping a legacy action to `nowo_slack_kit.link.confirm` fails the build.
-- **`nsk1` values signed by the app itself** (symfony-beacon 1.122.1 signs with the same format and the same
+- **`nsk1` values signed by the app itself** (the host application 1.122.1 signs with the same format and the same
   `action_id`s): nothing to do as long as `kernel.secret` is unchanged. If it was rotated, list the old value in
   `interactions.previous_secrets` as an `%env()%` placeholder.
 - **Link confirmations without `c`** (the 1.122.1 interim format `{acc, uid}`, no nonce): accepted while
