@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.14.3] - 2026-12-30](#1143---2026-12-30)
   - [Fixed](#fixed)
 - [[1.14.2] - 2026-12-28](#1142---2026-12-28)
   - [Fixed](#fixed-1)
@@ -80,6 +81,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-12-30
+
 ### Fixed
 
 - The container compiles when credential health is on in several bundles. The extension registered
@@ -97,6 +100,8 @@ All notable changes to this project are documented here. The format follows
   checked.
 - Credential health: a dedicated session that is not checked and has a transaction open is left alone; the outcome is
   not written (logged). The same for an explicit `health.connection` inside a transaction begun by an SQL statement.
+
+[1.14.3]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.14.3
 
 ## [1.14.2] - 2026-12-28
 
@@ -924,5 +929,5 @@ Decided by the owner on 2026-11-05 so that Beacon's adoption is a no-op:
   (OAuth, 1.1). VarDumper and the profiler show `[redacted]` through `SlackSecret::__debugInfo()`; there is no
   separate caster.
 
-[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.2...HEAD
+[Unreleased]: https://github.com/nowo-tech/SlackKitBundle/compare/v1.14.3...HEAD
 [1.0.0]: https://github.com/nowo-tech/SlackKitBundle/releases/tag/v1.0.0
