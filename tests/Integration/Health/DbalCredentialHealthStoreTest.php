@@ -333,6 +333,21 @@ final class DbalCredentialHealthStoreTest extends TestCase
         self::assertFalse($notOpen->isConnected());
     }
 
+    /**
+     * One native connection behind the configured and the dedicated connection is one session, whatever the ids.
+     */
+    public function testOneNativeConnectionIsNoDedicatedSession(): void
+    {
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([new SharedSessionMiddleware()]);
+        $configured = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => sys_get_temp_dir() . '/slack-kit-one-native-connection.sqlite'], $configuration);
+        $configured->fetchOne('SELECT 1');
+        $connections = new CredentialHealthConnection($configured, true, static fn (Connection $c): string => $c === $configured ? '1' : '2');
+
+        self::assertTrue($connections->isShared());
+        $configured->close();
+    }
+
     public function testSessionIds(): void
     {
         $id       = CredentialHealthConnection::sessionId($this->connection);

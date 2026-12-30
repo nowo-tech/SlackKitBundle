@@ -92,11 +92,11 @@ All notable changes to this project are documented here. The format follows
   snapshot. An explicit `health.connection` with autocommit off is not written on (logged): no row lock stays behind.
 - Credential health: with a primary / replica connection the separate session is a plain connection to the primary, so
   an outcome is read where it is written, never on a replica that lags.
-- Credential health: the session check reads the session ids on the native connections and runs nothing through the
+- Credential health: the session check compares the native connections, then the session ids read on them, and runs nothing through the
   configured DBAL connection, whose state and errors stay the application's. An id that cannot be read counts as not
   checked.
 - Credential health: a dedicated session that is not checked and has a transaction open is left alone; the outcome is
-  not written (logged).
+  not written (logged). The same for an explicit `health.connection` inside a transaction begun by an SQL statement.
 
 ## [1.14.2] - 2026-12-28
 

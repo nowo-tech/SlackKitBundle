@@ -216,11 +216,14 @@ final class CredentialHealthConnection
     }
 
     /**
-     * Compares the session ids: null when one cannot be read. A match is confirmed by a second read of both ids (audit
-     * ZRF-L2).
+     * Compares the native connections (the same object is the same session, nothing is sent), then the session ids: null
+     * when one cannot be read. A match of ids is confirmed by a second read of both (audit ZRF-L2).
      */
     private function compare(Connection $own): ?bool
     {
+        if (ServerSession::same($this->configured, $own)) {
+            return false;
+        }
         $probe      = $this->sessionId ?? self::sessionId(...);
         $configured = $probe($this->configured);
         $id         = $configured !== null ? $probe($own) : null;

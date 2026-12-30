@@ -11,7 +11,6 @@ use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
-use Doctrine\DBAL\Platforms\MariaDBPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Nowo\CredentialHealthContract\FailureCategory;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
@@ -20,12 +19,17 @@ use Nowo\SlackKitBundle\Tests\Support\Health\QueryLogMiddleware;
 use Nowo\SlackKitBundle\Tests\Support\Health\SharedSessionMiddleware;
 use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
+use PgSql\Connection as PgSqlConnection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
 use function extension_loaded;
 use function iterator_to_array;
+use function pg_fetch_result;
+use function pg_get_result;
+use function pg_send_query;
+use function str_starts_with;
 
 use const MYSQLI_INIT_COMMAND;
 
@@ -148,7 +152,88 @@ final class HostSessionTest extends TestCase
     {
         yield 'PDO' => [false, true];
         yield 'PDO, autocommit off' => [false, false];
+        yield 'mysqli / pgsql' => [true, true];
         yield 'mysqli / pgsql, autocommit off' => [true, false];
+    }
+
+    /**
+     * A worker that records one outcome after another: each one is stored.
+     */
+    #[DataProvider('workers')]
+    public function testEveryOutcomeInARowIsStored(bool $extension, string $application): void
+    {
+        $host = DriverManager::getConnection($this->hostParams($extension));
+        if ($application === 'open') {
+            $host->fetchOne('SELECT 1');
+        }
+        $logger = new RecordingLogger();
+        $store  = new DbalCredentialHealthStore($host, HealthDatabase::TABLE, !str_starts_with($application, 'explicit'), $logger);
+        for ($i = 0; $i < 12; ++$i) {
+            if ($application === 'explicit, in use') {
+                $host->executeStatement('INSERT INTO ' . self::HOST_TABLE . ' (id) VALUES (' . $i . ')');
+            }
+            $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'code_' . $i, new DateTimeImmutable('2026-12-27 10:00:' . (10 + $i)));
+            self::assertSame('code_' . $i, $this->observer->fetchOne('SELECT failure_code FROM ' . HealthDatabase::TABLE), 'outcome ' . $i);
+        }
+        self::assertSame([], $logger->records);
+        $store->connections()->get()->close();
+        $host->close();
+    }
+
+    /**
+     * @return iterable<string, array{bool, string}>
+     */
+    public static function workers(): iterable
+    {
+        foreach (['PDO' => false, 'mysqli / pgsql' => true] as $driver => $extension) {
+            foreach (['open', 'not open', 'explicit', 'explicit, in use'] as $application) {
+                yield $driver . ', ' . $application => [$extension, $application];
+            }
+        }
+    }
+
+    /**
+     * An explicit connection inside a transaction DBAL does not know of: left alone, and each one after it is stored.
+     */
+    #[DataProvider('drivers')]
+    public function testAnExplicitConnectionInsideAnSqlTransactionIsNotWrittenOn(bool $extension): void
+    {
+        $host   = DriverManager::getConnection($this->hostParams($extension));
+        $logger = new RecordingLogger();
+        $store  = new DbalCredentialHealthStore($host, HealthDatabase::TABLE, false, $logger);
+        $host->executeStatement('BEGIN');
+        $host->executeStatement('INSERT INTO ' . self::HOST_TABLE . ' (id) VALUES (1)');
+        $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', new DateTimeImmutable('2026-12-27 10:00:00'));
+        self::assertCount(1, $logger->records);
+        $host->executeStatement('ROLLBACK');
+        self::assertSame(0, $this->hostRows());
+        self::assertFalse($this->recorded());
+
+        $store->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', new DateTimeImmutable('2026-12-27 10:00:01'));
+        self::assertTrue($this->recorded());
+        $host->close();
+    }
+
+    /**
+     * One native connection behind two DBAL connections: the same session, told without a statement.
+     */
+    #[DataProvider('drivers')]
+    public function testTwoConnectionsWithOneNativeConnectionAreTheSameSession(bool $extension): void
+    {
+        $queries       = new QueryLogMiddleware();
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([new SharedSessionMiddleware(), $queries]);
+        $params = $this->hostParams($extension);
+        $host   = DriverManager::getConnection($params, $configuration);
+        $second = DriverManager::getConnection($params, $configuration);
+        $host->getNativeConnection();
+
+        self::assertTrue(ServerSession::same($host, $second));
+        self::assertFalse(ServerSession::same($host, $this->observer));
+        self::assertTrue((new DbalCredentialHealthStore($host, HealthDatabase::TABLE, true))->connections()->isShared(), 'no session of its own');
+        self::assertSame([], $queries->statements);
+        $second->close();
+        $host->close();
     }
 
     /**
@@ -175,9 +260,9 @@ final class HostSessionTest extends TestCase
 
         $other = DriverManager::getConnection($this->hostParams($extension));
         self::assertNotSame($id, ServerSession::id($other));
-        self::assertNotTrue(ServerSession::transactionOpen($other));
+        self::assertFalse(ServerSession::transactionOpen($other));
         $other->beginTransaction();
-        self::assertSame($extension && $this->onMySql() && !$this->onMariaDb() ? null : true, ServerSession::transactionOpen($other));
+        self::assertTrue(ServerSession::transactionOpen($other));
         $other->rollBack();
         $other->close();
         $host->close();
@@ -223,6 +308,34 @@ final class HostSessionTest extends TestCase
         return null;
     }
 
+    /**
+     * An asynchronous query the application started on the native connection keeps its results.
+     */
+    public function testAnUnreadResultOfTheApplicationIsNotTaken(): void
+    {
+        $host   = DriverManager::getConnection($this->hostParams(true));
+        $native = $host->getNativeConnection();
+        if (!$native instanceof PgSqlConnection) {
+            self::assertFalse(ServerSession::transactionOpen($host), 'pgsql only');
+            $host->close();
+
+            return;
+        }
+        pg_send_query($native, 'SELECT 42');
+        $this->observer->fetchOne('SELECT pg_sleep(0.05)');
+        $logger = new RecordingLogger();
+        (new DbalCredentialHealthStore($host, HealthDatabase::TABLE, false, $logger))->recordSuccess(self::KEY, new DateTimeImmutable('2026-12-27 10:00:00'));
+
+        self::assertCount(1, $logger->records);
+        $result = pg_get_result($native);
+        self::assertNotFalse($result);
+        self::assertSame('42', pg_fetch_result($result, 0, 0));
+        while (pg_get_result($native) !== false) {
+        }
+        self::assertFalse(ServerSession::transactionOpen($host));
+        $host->close();
+    }
+
     private function end(int $id): void
     {
         $this->observer->executeStatement($this->onMySql() ? 'KILL ' . $id : 'SELECT pg_terminate_backend(' . $id . ')');
@@ -256,11 +369,6 @@ final class HostSessionTest extends TestCase
     private function onMySql(): bool
     {
         return $this->observer->getDatabasePlatform() instanceof AbstractMySQLPlatform;
-    }
-
-    private function onMariaDb(): bool
-    {
-        return $this->observer->getDatabasePlatform() instanceof MariaDBPlatform;
     }
 
     private function hostRows(): int

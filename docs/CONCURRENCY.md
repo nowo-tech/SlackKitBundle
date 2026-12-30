@@ -67,8 +67,8 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   transactions.
 - **Never the host's session, also with persistent connections** (1.14.1): the copied parameters are made
   non-persistent (`persistent`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host). When the
-  configured connection is already open, the dedicated one must report another server session id; otherwise the shared
-  rules above apply. The ids are read on the native connections (1.14.3: `SELECT CONNECTION_ID()` with PDO MySQL, the
+  configured connection is already open, the dedicated one must have another native connection and report another server
+  session id; otherwise the shared rules above apply. The ids are read on the native connections (1.14.3: `SELECT CONNECTION_ID()` with PDO MySQL, the
   value the client already holds with mysqli, pgsql and PDO PostgreSQL), so nothing runs through the configured DBAL
   connection. An id that cannot be read means unchecked. The parameters come from DBAL's
   `Connection::getParams()` (`@internal` in DBAL, public in 3.8 and 4, pinned by a test).
@@ -85,8 +85,12 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   (1.14.3): the dedicated session reads `@@SESSION.autocommit` before each statement and turns it on when it is off; a
   session not checked yet gets its value back afterwards. Never on a shared connection. A session not checked yet with a
   transaction open (a driver layer that shares one session) is left alone: no write, and the setting is not touched.
-  mysqli on MySQL cannot tell, so there an unchecked session with
-  autocommit off is not written on.
+  How it is told: PDO and pgsql know it on the client side (an unread result of an asynchronous query of the application
+  counts as open and is left where it is), MariaDB has a variable, and mysqli on MySQL asks with a `SET TRANSACTION` that
+  the server refuses inside a transaction and that otherwise repeats the session's access mode.
+- **PostgreSQL schemas:** the dedicated session starts with the schema of the connection parameters, the database or the
+  role. A `SET search_path` that the application runs later is not followed, neither by the writes nor by the report. To
+  keep one table per tenant, use an explicit `health.connection`.
 - **Primary / replica** (1.14.3): the dedicated session is a plain connection to the primary, for the reads too: the
   decision and the report never come from a replica that lags. While the configured connection is on a replica, the
   session ids belong to different servers and are not compared.
