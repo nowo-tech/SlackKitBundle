@@ -1,7 +1,7 @@
 # Code inventory — 001-baseline
 
-**Last audited**: 2026-12-17 (v1.11.0; sweep: 2026-11-05 baseline + later sources, runtime settings 1.10, link unfurling 1.11)
-**Scope**: every production file under `src/` (153 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
+**Last audited**: 2026-12-30 (v1.14.3: app credentials 1.13 and credential health 1.14; earlier: 2026-12-17, v1.11.0; sweep: 2026-11-05 baseline + later sources, runtime settings 1.10, link unfurling 1.11)
+**Scope**: every production file under `src/` (171 files, `find src -type f | wc -l`). Tests, demo and generated caches are out of scope.
 
 ## Bundle / DI
 
@@ -243,6 +243,29 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | `src/Unfurl/SlackUnfurlCard.php` | Link unfurling: preview of one link, every field cleaned and mrkdwn-escaped, `https:` link and image only | FR-UNFURL-001 |
 | `src/Unfurl/SlackUnfurlTarget.php` | Link unfurling: where `chat.unfurl` attaches the cards: posted message or `unfurl_id` + `source` | FR-UNFURL-001 |
 
+## App credentials and credential health (1.13 and 1.14)
+
+| Source path | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `src/DependencyInjection/Compiler/CredentialHealthStorePass.php` | Credential health: picks the DBAL or null outcome store | FR-CH-002 |
+| `src/DependencyInjection/Compiler/HealthReporterAutoconfigurationPass.php` | Credential health: tags autoconfigured reporters (1.14.3) | FR-CH-005 |
+| `src/Health/CredentialHealthConnection.php` | Credential health: separate database session of the store | FR-CH-003 |
+| `src/Health/CredentialHealthKeys.php` | Credential health: stable credential keys | FR-CH-001 |
+| `src/Health/CredentialHealthRecorder.php` | Credential health: records call outcomes and revocations | FR-CH-002 |
+| `src/Health/CredentialHealthRow.php` | Credential health: one stored outcome | FR-CH-002 |
+| `src/Health/CredentialHealthSchemaListener.php` | Credential health: table in the ORM schema | FR-CH-002 |
+| `src/Health/CredentialHealthSettingsListener.php` | Credential health: forgets the client secret outcome when credentials change | FR-CH-004 |
+| `src/Health/CredentialHealthStoreInterface.php` | Credential health: outcome store port | FR-CH-002 |
+| `src/Health/DbalCredentialHealthStore.php` | Credential health: DBAL store | FR-CH-002, FR-CH-003 |
+| `src/Health/ForgettableCredentialHealthStoreInterface.php` | Credential health: store that can drop a row | FR-CH-004 |
+| `src/Health/NullCredentialHealthStore.php` | Credential health: store used without a DBAL connection | FR-CH-002 |
+| `src/Health/ServerSession.php` | Credential health: server session checks on the native connection | FR-CH-003 |
+| `src/Health/SlackCredentialHealthReporter.php` | Credential health: contract reporter (kit `slack-kit`) | FR-CH-001 |
+| `src/Settings/SlackAppConfig.php` | App credentials in the settings section (1.13): value object | FR-CFG-002 |
+| `src/Settings/SlackAppConfigProvider.php` | App credentials in the settings section (1.13): default provider | FR-CFG-002 |
+| `src/Settings/SlackAppConfigProviderInterface.php` | App credentials in the settings section (1.13): host-readable port | FR-CFG-002 |
+| `src/Support/ExceptionClass.php` | Loggable class name of a throwable | FR-SEC-001 |
+
 ## Coverage summary
 
 | Category | Files | Mapped |
@@ -264,6 +287,7 @@ These 41 `src/` files were added by releases after the last review. Each row map
 | Sources added after the last baseline review (sweep 2026-11-16) | 41 | 41 |
 | Runtime settings (1.10, REQ-RUNTIME-004) | 6 | 6 |
 | Link unfurling (1.11, SK-UNFURL) | 5 | 5 |
-| **Total production sources** | **153** | **153** |
+| App credentials and credential health (1.13 and 1.14) | 18 | 18 |
+| **Total production sources** | **171** | **171** |
 
-Audit command: `git ls-files src | wc -l` → **153** (2026-12-17, v1.11.0); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
+Audit command: `git ls-files src | wc -l` → **171** (2026-12-30, v1.14.3); every tracked file under `src/` is a row of this inventory (checked path by path, no stale rows).
