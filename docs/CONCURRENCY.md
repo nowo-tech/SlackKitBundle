@@ -65,7 +65,7 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   PostgreSQL transaction. An explicit `health.connection` must therefore be one the application does not wrap in
   transactions.
 - **Never the host's session, also with persistent connections** (1.14.1): the copied parameters are made
-  non-persistent (`persistent`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host, in `primary` / `replica` too). When the
+  non-persistent (`persistent`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host). When the
   configured connection is already open, the dedicated one must report another server session id
   (`CONNECTION_ID()` / `pg_backend_pid()`); otherwise the shared rules above apply. The parameters come from DBAL's
   `Connection::getParams()` (`@internal` in DBAL, public in 3.8 and 4, pinned by a test).
@@ -78,10 +78,17 @@ Web API call with a bot token, from the `app_uninstalled` / `tokens_revoked` eve
   `debug`; no exception) and the report reads under the shared rules.
 - **Auto-commit** (1.14.2): the dedicated connection always runs with auto-commit on, also when the configured
   connection's Configuration has `auto_commit: false`, so a write never stays in an uncommitted implicit transaction.
+  On MySQL / MariaDB an init command can also turn the server session's `autocommit` off, which DBAL cannot see
+  (1.14.3): the dedicated session reads `@@SESSION.autocommit` before each statement and turns it on when it is off; a
+  session not checked yet gets its value back afterwards. Never on a shared connection.
+- **Primary / replica** (1.14.3): the dedicated session is a plain connection to the primary, for the reads too: the
+  decision and the report never come from a replica that lags. While the configured connection is on a replica, the
+  session ids belong to different servers and are not compared.
 - **Connection count**: one dedicated connection per long-running worker process; on PHP-FPM one per request that
   records an outcome (count concurrent requests in `max_connections` and poolers).
 - **Read first, decide in PHP**: each outcome reads the row with a plain `SELECT` (no lock) and decides whether a write
-  is due. A throttled call (the same outcome within a minute) is one read and no write, no lock.
+  is due. A throttled call (the same outcome within a minute) is one read of the row (on MySQL / MariaDB also one of
+  the session's `autocommit`) and no write, no lock.
 - **Throttle**: the same outcome is written at most once a minute per credential.
 - **Outcome change at once**: success after a failure, failure after a success, another failure category or code. At
   equal timestamps (seconds) the failure wins, as the contract reads it. The due write is a conditional `UPDATE` with

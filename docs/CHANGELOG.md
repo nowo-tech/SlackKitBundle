@@ -6,15 +6,16 @@ All notable changes to this project are documented here. The format follows
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.14.2] - 2026-12-28](#1142---2026-12-28)
   - [Fixed](#fixed)
+- [[1.14.2] - 2026-12-28](#1142---2026-12-28)
+  - [Fixed](#fixed-1)
   - [Changed](#changed)
 - [[1.14.1] - 2026-12-27](#1141---2026-12-27)
-  - [Fixed](#fixed-1)
+  - [Fixed](#fixed-2)
 - [[1.14.0] - 2026-12-27](#1140---2026-12-27)
   - [Added (credential health)](#added-credential-health)
 - [[1.13.1] - 2026-12-27](#1131---2026-12-27)
-  - [Fixed](#fixed-2)
+  - [Fixed](#fixed-3)
   - [Security](#security)
   - [Documentation](#documentation)
 - [[1.13.0] - 2026-12-27](#1130---2026-12-27)
@@ -22,7 +23,7 @@ All notable changes to this project are documented here. The format follows
   - [Changed](#changed-1)
   - [Security](#security-1)
 - [[1.12.1] - 2026-12-19](#1121---2026-12-19)
-  - [Fixed](#fixed-3)
+  - [Fixed](#fixed-4)
   - [Changed](#changed-2)
 - [[1.12.0] - 2026-12-19](#1120---2026-12-19)
   - [Added](#added-1)
@@ -36,16 +37,16 @@ All notable changes to this project are documented here. The format follows
 - [[1.8.0] - 2026-12-02](#180---2026-12-02)
   - [Added](#added-5)
   - [Pre-tag audit ZHG](#pre-tag-audit-zhg)
-  - [Fixed](#fixed-4)
+  - [Fixed](#fixed-5)
   - [Changed](#changed-4)
 - [[1.7.0] - 2026-11-20](#170---2026-11-20)
   - [Added](#added-6)
 - [[1.6.1] - 2026-11-19](#161---2026-11-19)
-  - [Fixed](#fixed-5)
+  - [Fixed](#fixed-6)
 - [[1.6.0] - 2026-11-19](#160---2026-11-19)
   - [Added](#added-7)
   - [Changed](#changed-5)
-  - [Fixed](#fixed-6)
+  - [Fixed](#fixed-7)
 - [[1.5.1] - 2026-11-17](#151---2026-11-17)
   - [Tests](#tests)
   - [Documentation](#documentation-1)
@@ -62,7 +63,7 @@ All notable changes to this project are documented here. The format follows
   - [Changed](#changed-8)
   - [Security](#security-3)
 - [[1.2.1] - 2026-11-12](#121---2026-11-12)
-  - [Fixed](#fixed-7)
+  - [Fixed](#fixed-8)
   - [Changed](#changed-9)
 - [[1.2.0] - 2026-11-10](#120---2026-11-10)
   - [Added](#added-8)
@@ -78,6 +79,18 @@ All notable changes to this project are documented here. The format follows
   - [Notes / deviations from contract v1.1](#notes--deviations-from-contract-v11)
 
 ## [Unreleased]
+
+### Fixed
+
+- The container compiles when credential health is on in several bundles. The extension registered
+  `CredentialHealthReporterInterface` (of nowo-tech/credential-health-contract) for autoconfiguration, and Symfony
+  accepts that from one extension only (`merge() does not support merging autoconfiguration for the same
+  class/interface`). A compiler pass now does it, and adds the tag only when it is missing. Autoconfigured reporters
+  get the tag as before.
+- Credential health: on MySQL / MariaDB the outcomes are committed also when an init command of the application
+  (`SET autocommit=0`) turns the server session's autocommit off, and the report never reads an old snapshot.
+- Credential health: with a primary / replica connection the separate session is a plain connection to the primary, so
+  an outcome is read where it is written, never on a replica that lags.
 
 ## [1.14.2] - 2026-12-28
 

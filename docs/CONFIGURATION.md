@@ -612,7 +612,8 @@ transaction; once it is open, later writes are refused and logged at `warning`. 
 
 Session check: behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, two connections
 can report the same session id by coincidence (a match is read twice before it counts). The dedicated connection
-always runs with auto-commit on, whatever the configured connection's `auto_commit`.
+always runs with auto-commit on, whatever the configured connection's `auto_commit` or an init command that sets
+`autocommit=0` on MySQL / MariaDB; with a primary / replica connection it is a plain connection to the primary.
 
 ## notifier
 
