@@ -36,7 +36,8 @@ use function preg_match;
  * write is due (the same outcome only when the stored one is a minute old, an outcome change always), so a throttled
  * call is one read and no lock. A due write is a conditional `UPDATE` (the same conditions in SQL, so concurrent
  * writers stay correct) or, for a first outcome, an `INSERT` whose duplicate-key failure (a concurrent first write)
- * reads the row again. Every statement autocommits on its own; on PostgreSQL it runs in its own short transaction with
+ * reads the row again. Every statement autocommits on its own (on MySQL / MariaDB also when an init command turned the
+ * server session's autocommit off: 1.14.3); on PostgreSQL it runs in its own short transaction with
  * `SET LOCAL lock_timeout` ({@see self::LOCK_TIMEOUT}), and on MySQL / MariaDB the dedicated session's
  * `innodb_lock_wait_timeout` is {@see self::MYSQL_LOCK_WAIT_TIMEOUT} s (before the session check, for each write only,
  * restoring the previous value: 1.14.2), so a write never hangs a request. Failures
@@ -266,7 +267,7 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         }
         $sql = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' ORDER BY credential_key';
         if (!$connection->isTransactionActive()) {
-            $rows = $connection->fetchAllAssociative($sql);
+            $rows = $this->autocommitting($connection, static fn (Connection $c): array => $c->fetchAllAssociative($sql));
         } else {
             $connection->createSavepoint(self::SAVEPOINT);
             try {
@@ -348,7 +349,8 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      */
     private function find(Connection $connection, string $key): ?CredentialHealthRow
     {
-        $row = $connection->fetchAssociative('SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' WHERE credential_key = ?', [$key], [ParameterType::STRING]);
+        $sql = 'SELECT ' . self::COLUMNS . ' FROM ' . $this->table . ' WHERE credential_key = ?';
+        $row = $this->autocommitting($connection, static fn (Connection $c): array|false => $c->fetchAssociative($sql, [$key], [ParameterType::STRING]));
 
         return $row !== false ? self::row($row) : null;
     }
@@ -395,11 +397,15 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         }
         $platform = $connection->getDatabasePlatform();
         if ($platform instanceof AbstractMySQLPlatform && !$this->connections->isShared()) {
-            if ($separate !== true) {
-                return self::boundedMySqlWrite($connection, $write);
-            }
-            // 1.14.1: bound the row lock wait of the dedicated session, confirmed to be another session (1.14.2).
-            $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
+            return $this->autocommitting($connection, static function (Connection $c) use ($write, $separate): int {
+                if ($separate !== true) {
+                    return self::boundedMySqlWrite($c, $write);
+                }
+                // 1.14.1: bound the row lock wait of the dedicated session, confirmed to be another session (1.14.2).
+                $c->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . self::MYSQL_LOCK_WAIT_TIMEOUT);
+
+                return $write($c);
+            });
         }
         if (!$platform instanceof PostgreSQLPlatform) {
             return $write($connection);
@@ -410,6 +416,39 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
 
             return $write($c);
         });
+    }
+
+    /**
+     * Runs work on the dedicated session with its autocommit on (1.14.3). An init command of the host (PDO
+     * `MYSQL_ATTR_INIT_COMMAND`, mysqli init) can turn it off on a MySQL / MariaDB server session, which DBAL's
+     * auto-commit mode cannot see: writes would then never be committed, and a read would leave a snapshot open that
+     * later reads keep seeing. A session not confirmed to be another one than the host's gets its value back
+     * afterwards. Never touches a connection shared with the host.
+     *
+     * @template T
+     *
+     * @param Closure(Connection): T $work
+     *
+     * @return T
+     */
+    private function autocommitting(Connection $connection, Closure $work): mixed
+    {
+        if ($connection === $this->connections->configured() || !$connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
+            return $work($connection);
+        }
+        $autocommit = $connection->fetchOne('SELECT @@SESSION.autocommit');
+        if (!is_numeric($autocommit) || (int) $autocommit !== 0) {
+            return $work($connection);
+        }
+        $connection->executeStatement('SET SESSION autocommit = 1');
+        if ($this->connections->separateSession() === true) {
+            return $work($connection);
+        }
+        try {
+            return $work($connection);
+        } finally {
+            $connection->executeStatement('SET SESSION autocommit = 0');
+        }
     }
 
     /**

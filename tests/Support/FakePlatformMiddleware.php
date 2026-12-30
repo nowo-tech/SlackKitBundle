@@ -15,16 +15,21 @@ use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\ServerVersionProvider;
 
 use function str_starts_with;
+use function substr;
 
 /**
  * DBAL middleware for the local suite: a SQLite connection that reports another platform (PostgreSQL by default, or
- * MySQL) and records (instead of running) `SET …` statements (a `SELECT @@SESSION.…` reads 50), so the PostgreSQL / MySQL write paths of the credential
+ * MySQL) and records (instead of running) `SET …` statements (`SELECT @@SESSION.autocommit` reads
+ * {@see self::$autocommit}, another `SELECT @@SESSION.…` reads 50), so the PostgreSQL / MySQL write paths of the credential
  * health store (lock timeouts) run without a database server. The real paths run on those databases in CI.
  */
 final class FakePlatformMiddleware implements Middleware
 {
     /** @var list<string> */
     public array $settings = [];
+
+    /** The MySQL server session's autocommit; a recorded `SET SESSION autocommit` changes it. */
+    public int $autocommit = 1;
 
     public function __construct(public readonly AbstractPlatform $platform = new PostgreSQLPlatform())
     {
@@ -52,6 +57,10 @@ final class FakePlatformMiddleware implements Middleware
 
                     public function query(string $sql): Result
                     {
+                        if ($sql === 'SELECT @@SESSION.autocommit') {
+                            return parent::query('SELECT ' . $this->middleware->autocommit);
+                        }
+
                         // The session's lock wait, read before an unchecked MySQL write (1.14.2): the server default.
                         return parent::query(str_starts_with($sql, 'SELECT @@SESSION.') ? 'SELECT 50' : $sql);
                     }
@@ -60,6 +69,9 @@ final class FakePlatformMiddleware implements Middleware
                     {
                         if (str_starts_with($sql, 'SET ')) {
                             $this->middleware->settings[] = $sql;
+                            if (str_starts_with($sql, 'SET SESSION autocommit = ')) {
+                                $this->middleware->autocommit = (int) substr($sql, 25);
+                            }
 
                             return 0;
                         }

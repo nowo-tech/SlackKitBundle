@@ -8,6 +8,7 @@ use ArrayObject;
 use DateTimeImmutable;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\Driver\PDO\SQLite\Driver as SQLiteDriver;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
@@ -24,6 +25,7 @@ use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use Nowo\SlackKitBundle\Tests\Support\SqlHookMiddleware;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use RuntimeException;
@@ -48,6 +50,9 @@ final class DbalCredentialHealthStoreTest extends TestCase
     private const KEY = 'slack.installation.default.t00000000';
 
     private const NOW = 1_793_836_800;
+
+    /** PDO::MYSQL_ATTR_INIT_COMMAND (Pdo\Mysql::ATTR_INIT_COMMAND on PHP 8.4+). */
+    private const MYSQL_INIT_COMMAND = 1002;
 
     private Connection $connection;
 
@@ -477,6 +482,147 @@ final class DbalCredentialHealthStoreTest extends TestCase
         // Another session sees both writes.
         self::assertSame([self::NOW, self::NOW + 1], [$this->row()->lastFailureAt, $this->row()->lastSuccessAt]);
         $own->close();
+    }
+
+    /**
+     * 1.14.3: a server session whose autocommit an init command turned off (DBAL cannot see it), with the configured
+     * connection open or not yet open: every write commits, and no read leaves a snapshot open behind it.
+     */
+    #[DataProvider('hostStates')]
+    public function testAnInitCommandThatTurnsAutocommitOffNeverDropsTheWrites(bool $connected): void
+    {
+        $params = HealthDatabase::params();
+        $mysql  = $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
+        if ($mysql) {
+            $params['driverOptions'] = [self::MYSQL_INIT_COMMAND => 'SET autocommit = 0'];
+        }
+        $configured = DriverManager::getConnection($params); // @phpstan-ignore argument.type
+        if ($connected) {
+            $configured->fetchOne('SELECT 1');
+        }
+        $dedicated = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(0));
+        self::assertSame(['invalid_auth'], array_map(static fn (CredentialHealthRow $r): ?string => $r->failureCode, iterator_to_array($this->store->rows(), false)), 'the first write is committed');
+        self::assertCount(1, iterator_to_array($dedicated->rows(), false));
+        $this->store->recordSuccess('slack.bot_token.default', $this->at(0));
+        self::assertCount(2, iterator_to_array($dedicated->rows(), false), 'the report is not read from an old snapshot');
+
+        $dedicated->recordSuccess(self::KEY, $this->at(1));
+        self::assertSame(self::NOW + 1, $this->rowOf($this->store)->lastSuccessAt);
+        $dedicated->recordSuccess(self::KEY, $this->at(2)); // throttled: one read
+        self::assertTrue($this->store->markRevoked(self::KEY, 'token_revoked', $this->at(3)));
+        self::assertFalse($dedicated->markRevoked(self::KEY, 'token_revoked', $this->at(4)), 'another session recorded it');
+        $dedicated->forget(self::KEY);
+        self::assertCount(1, iterator_to_array($this->store->rows(), false), 'the delete is committed');
+
+        if ($mysql) {
+            self::assertSame($connected ? 1 : 0, (int) $dedicated->connections()->get()->fetchOne('SELECT @@SESSION.autocommit'), 'a session not checked yet gets its own value back');
+            self::assertSame(0, (int) $configured->fetchOne('SELECT @@SESSION.autocommit'), 'the session of the host is untouched');
+        }
+        $dedicated->connections()->get()->close();
+        $configured->close();
+    }
+
+    /**
+     * 1.14.3, on a fake MySQL session (the real ones run in CI): autocommit is turned on around each statement of a
+     * session not checked yet and its value given back; a session confirmed to be another one keeps it on.
+     */
+    public function testAutocommitIsTurnedOnOnlyWhereItIsOff(): void
+    {
+        [$configured, $fake] = $this->fakeMySql('slack-kit-health-autocommit.sqlite');
+        $fake->autocommit    = 0;
+        $dedicated           = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true, new RecordingLogger(), static fn (Connection $c): string => $c === $configured ? '1' : '2');
+        $around              = ['SET SESSION autocommit = 1', 'SET SESSION autocommit = 0'];
+
+        self::assertSame([], iterator_to_array($dedicated->rows(), false));
+        self::assertSame($around, $fake->settings);
+        $fake->settings = [];
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+        self::assertSame([...$around, 'SET SESSION autocommit = 1', 'SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 50', 'SET SESSION autocommit = 0'], $fake->settings, 'the read, then the write');
+
+        $configured->fetchOne('SELECT 1');
+        $fake->settings = [];
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
+        self::assertSame(['SET SESSION autocommit = 1', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings, 'confirmed: once, and kept');
+
+        $fake->autocommit = 0;
+        $fake->settings   = [];
+        $shared           = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE);
+        $shared->recordSuccess(self::KEY, $this->at(2));
+        self::assertCount(1, iterator_to_array($shared->rows(), false));
+        self::assertSame([], $fake->settings, 'never on a connection shared with the host');
+        $configured->close();
+    }
+
+    public function testTheDedicatedParametersAreThoseOfThePrimary(): void
+    {
+        self::assertSame(
+            ['host' => 'primary.example.test', 'driver' => 'pdo_mysql', 'serverVersion' => '8.4', 'persistent' => false],
+            CredentialHealthConnection::dedicatedParams([
+                'wrapperClass'  => PrimaryReadReplicaConnection::class,
+                'driver'        => 'pdo_mysql',
+                'serverVersion' => '8.4',
+                'keepReplica'   => true,
+                'primary'       => ['host' => 'p:primary.example.test'],
+                'replica'       => [['host' => 'replica.example.test']],
+            ]),
+        );
+        self::assertSame(Connection::class, CredentialHealthConnection::dedicatedParams(['wrapperClass' => Connection::class, 'primary' => ['host' => 'db'], 'replica' => []])['wrapperClass'] ?? null, 'another wrapper class is kept');
+        self::assertSame(['host' => 'db', 'persistent' => false], CredentialHealthConnection::dedicatedParams(['host' => 'db']));
+    }
+
+    /**
+     * 1.14.3: a session id read on a replica is another server's; it is compared once the host is on the primary.
+     */
+    public function testASessionOnAReplicaIsNotCompared(): void
+    {
+        $path       = sys_get_temp_dir() . '/slack-kit-health-primary.sqlite';
+        $configured = DriverManager::getConnection(['wrapperClass' => PrimaryReadReplicaConnection::class, 'driver' => 'pdo_sqlite', 'primary' => ['path' => $path], 'replica' => [['path' => $path]]]);
+        self::assertInstanceOf(PrimaryReadReplicaConnection::class, $configured);
+        $configured->fetchOne('SELECT 1');
+        $connections = new CredentialHealthConnection($configured, true, static fn (Connection $c): string => '42');
+
+        self::assertFalse($connections->isShared());
+        self::assertNull($connections->separateSession(), 'on a replica: unchecked');
+        $configured->ensureConnectedToPrimary();
+        self::assertFalse($connections->separateSession());
+        $configured->close();
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function hostStates(): iterable
+    {
+        yield 'configured connection open' => [true];
+        yield 'configured connection not open yet' => [false];
+    }
+
+    /**
+     * 1.14.3: with a primary / replica connection the dedicated session is a plain one on the primary; the replica here
+     * has no table, so a read there fails.
+     */
+    public function testThePrimaryIsReadAndWrittenWithAPrimaryReplicaConnection(): void
+    {
+        $replica    = ['path' => sys_get_temp_dir() . '/slack-kit-health-replica.sqlite', 'driverOptions' => [PDO::ATTR_PERSISTENT => true]];
+        $primary    = ['path' => sys_get_temp_dir() . '/slack-kit-health-primary.sqlite', 'driverOptions' => [PDO::ATTR_PERSISTENT => true, PDO::ATTR_TIMEOUT => 10]];
+        $reader     = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $primary['path']]);
+        $store      = HealthDatabase::reset($reader);
+        $configured = DriverManager::getConnection(['wrapperClass' => PrimaryReadReplicaConnection::class, 'driver' => 'pdo_sqlite', 'keepReplica' => true, 'primary' => $primary, 'replica' => [$replica]]);
+        $configured->fetchOne('SELECT 1'); // on the replica
+
+        $dedicated = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(0));
+        $dedicated->recordSuccess(self::KEY, $this->at(1));
+
+        self::assertSame(self::NOW + 1, $this->rowOf($store)->lastSuccessAt);
+        self::assertSame(self::NOW + 1, $this->rowOf($dedicated)->lastSuccessAt, 'the report reads the primary');
+        $own = $dedicated->connections()->get();
+        self::assertNotInstanceOf(PrimaryReadReplicaConnection::class, $own);
+        self::assertSame([$primary['path'], [PDO::ATTR_TIMEOUT => 10]], [$own->getParams()['path'] ?? null, $own->getParams()['driverOptions'] ?? null]);
+        $own->close();
+        $configured->close();
+        $reader->close();
     }
 
     public function testASingleCoincidentalIdMatchIsNotKept(): void
