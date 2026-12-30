@@ -6,6 +6,7 @@ are listed per target version.
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.14.3](#to-1143)
 - [To 1.14.2](#to-1142)
 - [To 1.14.1](#to-1141)
   - [To 1.14.1](#to-1141-1)
@@ -44,6 +45,31 @@ are listed per target version.
   - [Values already posted to Slack](#values-already-posted-to-slack)
 
 ## Unreleased
+
+## To 1.14.3
+
+From **1.14.2**:
+
+```bash
+composer update nowo-tech/slack-kit-bundle
+```
+
+No breaking change, no new option, no schema change.
+
+- Credential health can be on in several bundles at once: if you set `health.enabled: false` only because the container
+  did not compile (`"Nowo\CredentialHealthContract\CredentialHealthReporterInterface" has already been autoconfigured`),
+  remove it. The other bundles must also avoid registering the interface in their extension: at most one installed
+  bundle may still do it.
+- Your own reporters are tagged as before, when they are autoconfigured and `health.enabled` is on.
+- MySQL / MariaDB with an init command that sets `autocommit=0`: the health session turns it on for its own statements.
+  Your connection is not changed. Each read or write of the health session first reads `@@SESSION.autocommit`.
+- An explicit `health.connection` must commit by itself: with `auto_commit: false`, a server session with
+  `autocommit=0` or a transaction open, outcomes are not written there (logged at `notice` once per process, then at
+  `debug`). Use a connection without that init command.
+- Primary / replica connections: the health session connects to the primary only. An explicit `health.connection` is
+  still used as is, so its reads follow that connection's own rules.
+- A subclass of DBAL's `PrimaryReadReplicaConnection` as `wrapper_class`: the health session is a plain connection built
+  from the `primary` parameters, so credentials that the subclass computes when it connects are not used there.
 
 ## To 1.14.2
 

@@ -606,13 +606,15 @@ the request: count up to one extra connection per concurrent request that makes 
 and in poolers (PgBouncer, ProxySQL).
 
 Tests: with DAMA's static driver (`dama/doctrine-test-bundle` 8 and later) the dedicated connection gets DAMA's static
-session, the one the test's connection uses. Outcomes written before the test's connection is opened join the DAMA
-transaction; once it is open, later writes are refused and logged at `warning`. Set `health.enabled: false` in
+session, the one the test's connection uses. DAMA keeps a transaction open there, so outcomes are not written (1.14.3:
+also before the test's connection is opened) and a log line says so. Set `health.enabled: false` in
 `when@test`.
 
 Session check: behind PgBouncer in transaction pooling, ProxySQL or a primary / replica connection, two connections
 can report the same session id by coincidence (a match is read twice before it counts). The dedicated connection
-always runs with auto-commit on, whatever the configured connection's `auto_commit`.
+always runs with auto-commit on, whatever the configured connection's `auto_commit` or an init command that sets
+`autocommit=0` on MySQL / MariaDB; with a primary / replica connection it is a plain connection to the primary. An
+explicit `health.connection` must have autocommit on: otherwise outcomes are not written there (logged).
 
 ## notifier
 

@@ -22,6 +22,7 @@ use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpKernel\Bundle\BundleInterface;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
@@ -41,6 +42,8 @@ final class SlackKitTestKernel extends Kernel
      * @param Closure(RoutingConfigurator): void $routes
      * @param array<string, mixed> $framework extra FrameworkBundle configuration
      * @param (Closure(ContainerBuilder): void)|null $build hook to add compiler passes (inspect the compiled container)
+     * @param list<BundleInterface> $before bundles registered before the others
+     * @param list<BundleInterface> $after bundles registered after the others
      */
     public function __construct(
         private readonly string $id,
@@ -49,12 +52,15 @@ final class SlackKitTestKernel extends Kernel
         string $environment = 'test',
         private readonly array $framework = [],
         private readonly ?Closure $build = null,
+        private readonly array $before = [],
+        private readonly array $after = [],
     ) {
         parent::__construct($environment, false);
     }
 
     public function registerBundles(): iterable
     {
+        yield from $this->before;
         yield new FrameworkBundle();
         yield new SecurityBundle();
         yield new TwigBundle();
@@ -65,6 +71,7 @@ final class SlackKitTestKernel extends Kernel
         yield new NowoUiKitBundle();
         yield new NowoInstanceSettingsBundle();
         yield new NowoSlackKitBundle();
+        yield from $this->after;
     }
 
     /**

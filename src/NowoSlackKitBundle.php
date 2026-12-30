@@ -7,6 +7,7 @@ namespace Nowo\SlackKitBundle;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\ActionHandlerPass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CredentialHealthStorePass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\CsrfPass;
+use Nowo\SlackKitBundle\DependencyInjection\Compiler\HealthReporterAutoconfigurationPass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\LinkingLimiterPoolPass;
 use Nowo\SlackKitBundle\DependencyInjection\Compiler\ReplayLockPass;
 use Nowo\SlackKitBundle\DependencyInjection\NowoSlackKitExtension;
@@ -35,8 +36,8 @@ final class NowoSlackKitBundle extends Bundle
     public const NOTICE_TAG = 'nowo_slack_kit.settings_notice';
 
     /**
-     * Registers the handler map, the CSRF guard of the POST actions, the replay lock store check and the credential
-     * health store choice.
+     * Registers the handler map, the CSRF guard of the POST actions, the replay lock store check, the credential
+     * health store choice and the tag of the credential health reporters (1.14.3).
      */
     public function build(ContainerBuilder $container): void
     {
@@ -47,6 +48,7 @@ final class NowoSlackKitBundle extends Bundle
         $container->addCompilerPass(new LinkingLimiterPoolPass());
         // Before DoctrineBundle collects the doctrine.event_listener tags (priority 0).
         $container->addCompilerPass(new CredentialHealthStorePass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, 10);
+        $container->addCompilerPass(new HealthReporterAutoconfigurationPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, HealthReporterAutoconfigurationPass::PRIORITY);
     }
 
     /**

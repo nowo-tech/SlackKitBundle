@@ -6,16 +6,15 @@ namespace Nowo\SlackKitBundle\Health;
 
 use Closure;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
-use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use PDO;
 use Throwable;
 use WeakReference;
 
+use function is_a;
 use function is_array;
 use function is_object;
-use function is_scalar;
 use function is_string;
 use function str_starts_with;
 use function strtolower;
@@ -33,7 +32,7 @@ use function substr;
  * 1.14.1: a persistent configured connection (`persistent: true`, `PDO::ATTR_PERSISTENT`, a mysqli `p:` host) would
  * hand back the host's own server session, so the copied parameters are made non-persistent (primary / replica
  * parameters too). When the configured connection is already connected, the dedicated one must report another server
- * session id (MySQL / MariaDB `CONNECTION_ID()`, PostgreSQL `pg_backend_pid()`); if it does not, the configured
+ * session id (MySQL / MariaDB connection id, PostgreSQL backend pid); if it does not, the configured
  * connection is used under the shared rules. The parameters come from DBAL's `Connection::getParams()` (marked
  * `@internal` by DBAL, public in DBAL 3.8 and 4; pinned by a test): no public API exposes them.
  *
@@ -47,6 +46,12 @@ use function substr;
  * primary / replica connection, two client connections can report the same id by coincidence (or different ids for
  * one session): the check is a guard, not a proof. The dedicated connection always runs with auto-commit on
  * (audit ZRF-M1), whatever the configured connection's Configuration says.
+ *
+ * 1.14.3: with a primary / replica configured connection the dedicated one is a plain connection to the primary
+ * ({@see self::dedicatedParams()}), so a row is read where it is written. While the configured connection is on a
+ * replica its session id is another server's, so it is not compared (unchecked, as a connection not open yet). The ids
+ * are read on the native connections ({@see ServerSession}), never through the configured DBAL connection, and an id that
+ * cannot be read leaves the session unchecked.
  */
 final class CredentialHealthConnection
 {
@@ -110,15 +115,15 @@ final class CredentialHealthConnection
 
     /**
      * Whether the dedicated connection is confirmed to be another server session than the configured one (1.14.2,
-     * audit ZRD-L1): true when the ids differ (or cannot be read, as when the connection was built), false when they
-     * match, null while the configured connection is not connected (unchecked; never opened for the check) or when
-     * the configured connection itself is in use. Connects the dedicated connection; compares again after a reconnect
+     * audit ZRD-L1): true when the ids differ, false when they match, null (unchecked) when an id cannot be read, while
+     * the configured connection is not connected or is on a replica (never opened for the check) or when the configured
+     * connection itself is in use. Connects the dedicated connection; compares again after a reconnect
      * of either side.
      */
     public function separateSession(): ?bool
     {
         $own = $this->get();
-        if ($own === $this->configured || !$this->configured->isConnected()) {
+        if ($own === $this->configured || !$this->comparable()) {
             return null;
         }
         $configuredNative = self::native($this->configured);
@@ -127,11 +132,10 @@ final class CredentialHealthConnection
         if ($check !== null && $check['configured']->get() === $configuredNative && $check['own']->get() === $ownNative) {
             return $check['separate'];
         }
-        $probe = $this->sessionId ?? self::sessionId(...);
-        $id    = $probe($this->configured);
-        // A match is confirmed by a second read of both ids before it is kept (audit ZRF-L2).
-        $separate = $id === null || $probe($own) !== $id || $probe($this->configured) !== $probe($own);
-        $this->remember($configuredNative, $ownNative, $separate);
+        $separate = $this->compare($own);
+        if ($separate !== null) {
+            $this->remember($configuredNative, $ownNative, $separate);
+        }
 
         return $separate;
     }
@@ -148,6 +152,28 @@ final class CredentialHealthConnection
         $this->check['reported'] = true;
 
         return true;
+    }
+
+    /**
+     * The parameters of the dedicated connection (1.14.3): never persistent, and those of the primary alone for a
+     * primary / replica connection (its own parameters over the shared ones, without the replicas and the wrapper class).
+     *
+     * @param array<array-key, mixed> $params
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function dedicatedParams(array $params): array
+    {
+        if (is_array($params['primary'] ?? null)) {
+            $primary = $params['primary'];
+            unset($params['primary'], $params['replica'], $params['keepReplica']);
+            if (is_string($params['wrapperClass'] ?? null) && is_a($params['wrapperClass'], PrimaryReadReplicaConnection::class, true)) {
+                unset($params['wrapperClass']);
+            }
+            $params = $primary + $params;
+        }
+
+        return self::nonPersistent($params);
     }
 
     /**
@@ -181,24 +207,31 @@ final class CredentialHealthConnection
     }
 
     /**
-     * The server session id of a connection (MySQL / MariaDB `CONNECTION_ID()`, PostgreSQL `pg_backend_pid()`), null
-     * for other platforms or when it cannot be read.
+     * The server session id of an open connection, read on its native connection ({@see ServerSession::id()}); null for
+     * other platforms or when it cannot be read.
      */
     public static function sessionId(Connection $connection): ?string
     {
-        try {
-            $platform = $connection->getDatabasePlatform();
-            $sql      = match (true) {
-                $platform instanceof AbstractMySQLPlatform => 'SELECT CONNECTION_ID()',
-                $platform instanceof PostgreSQLPlatform    => 'SELECT pg_backend_pid()',
-                default                                    => null,
-            };
-            $id = $sql !== null ? $connection->fetchOne($sql) : null;
-        } catch (Throwable) {
+        return ServerSession::id($connection);
+    }
+
+    /**
+     * Compares the native connections (the same object is the same session, nothing is sent), then the session ids: null
+     * when one cannot be read. A match of ids is confirmed by a second read of both (audit ZRF-L2).
+     */
+    private function compare(Connection $own): ?bool
+    {
+        if (ServerSession::same($this->configured, $own)) {
+            return false;
+        }
+        $probe      = $this->sessionId ?? self::sessionId(...);
+        $configured = $probe($this->configured);
+        $id         = $configured !== null ? $probe($own) : null;
+        if ($configured === null || $id === null) {
             return null;
         }
 
-        return is_scalar($id) ? (string) $id : null;
+        return $id !== $configured || $probe($this->configured) !== $probe($own);
     }
 
     private function separate(): Connection
@@ -208,18 +241,27 @@ final class CredentialHealthConnection
             return $this->configured;
         }
         // Only an already connected configured connection is compared: never open it just for the check.
-        if ($this->configured->isConnected()) {
-            $probe      = $this->sessionId ?? self::sessionId(...);
-            $configured = $probe($this->configured);
-            if ($configured !== null && $probe($own) === $configured && $probe($this->configured) === $probe($own)) {
+        if ($this->comparable()) {
+            $separate = $this->compare($own);
+            if ($separate === false) {
                 $own->close();
 
                 return $this->configured;
             }
-            $this->remember(self::native($this->configured), self::native($own), true);
+            if ($separate === true) {
+                $this->remember(self::native($this->configured), self::native($own), true);
+            }
         }
 
         return $own;
+    }
+
+    /**
+     * Whether the configured connection has a session on the dedicated connection's server to compare with.
+     */
+    private function comparable(): bool
+    {
+        return $this->configured instanceof PrimaryReadReplicaConnection ? $this->configured->isConnectedToPrimary() : $this->configured->isConnected();
     }
 
     /**
@@ -251,7 +293,7 @@ final class CredentialHealthConnection
 
     private static function open(Connection $configured): ?Connection
     {
-        $params = self::nonPersistent($configured->getParams());
+        $params = self::dedicatedParams($configured->getParams());
         // A wrapped PDO is the same session; an in-memory SQLite database is another database per connection.
         if (isset($params['pdo']) || ($params['memory'] ?? false) === true || ($params['path'] ?? null) === ':memory:') {
             return null;

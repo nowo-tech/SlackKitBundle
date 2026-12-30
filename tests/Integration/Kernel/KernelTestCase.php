@@ -29,6 +29,7 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ReferenceConfigurator;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpKernel\Bundle\BundleInterface;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 use function count;
@@ -54,8 +55,10 @@ abstract class KernelTestCase extends TestCase
      * @param array<string, mixed> $config nowo_slack_kit configuration
      * @param array<string, mixed> $framework extra FrameworkBundle configuration
      * @param (Closure(ContainerBuilder): void)|null $build hook to add compiler passes
+     * @param list<BundleInterface> $before bundles registered before the others
+     * @param list<BundleInterface> $after bundles registered after the others
      */
-    protected function bootKernel(array $config = [], string $environment = 'test', array $framework = [], ?Closure $build = null): SlackKitTestKernel
+    protected function bootKernel(array $config = [], string $environment = 'test', array $framework = [], ?Closure $build = null, array $before = [], array $after = []): SlackKitTestKernel
     {
         $id     = (string) preg_replace('/\W+/', '_', static::class . '_' . $this->name() . '_' . count($this->kernels));
         $kernel = new SlackKitTestKernel(
@@ -88,6 +91,8 @@ abstract class KernelTestCase extends TestCase
             $environment,
             $framework,
             $build,
+            $before,
+            $after,
         );
         $this->kernels[] = $kernel;
         $kernel->boot();
