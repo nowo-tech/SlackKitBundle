@@ -16,6 +16,7 @@ Report vulnerabilities as described in [.github/SECURITY.md](../.github/SECURITY
 - [Identities per workspace (1.4, spec 237 T000b)](#identities-per-workspace-14-spec-237-t000b)
 - [Channel listing (1.9, spec 275)](#channel-listing-19-spec-275)
 - [Runtime settings and env-only controls (1.10)](#runtime-settings-and-env-only-controls-110)
+  - [App credentials in the Slack settings section (1.13)](#app-credentials-in-the-slack-settings-section-113)
 - [Link unfurling (1.11)](#link-unfurling-111)
 - [Residual risks](#residual-risks)
 - [Host responsibilities](#host-responsibilities)
