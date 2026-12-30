@@ -63,8 +63,13 @@ No breaking change, no new option, no schema change.
 - Your own reporters are tagged as before, when they are autoconfigured and `health.enabled` is on.
 - MySQL / MariaDB with an init command that sets `autocommit=0`: the health session turns it on for its own statements.
   Your connection is not changed. Each read or write of the health session first reads `@@SESSION.autocommit`.
+- An explicit `health.connection` must commit by itself: with `auto_commit: false`, a server session with
+  `autocommit=0` or a transaction open, outcomes are not written there (logged at `notice` once per process, then at
+  `debug`). Use a connection without that init command.
 - Primary / replica connections: the health session connects to the primary only. An explicit `health.connection` is
   still used as is, so its reads follow that connection's own rules.
+- A subclass of DBAL's `PrimaryReadReplicaConnection` as `wrapper_class`: the health session is a plain connection built
+  from the `primary` parameters, so credentials that the subclass computes when it connects are not used there.
 
 ## To 1.14.2
 

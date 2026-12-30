@@ -7,6 +7,7 @@ namespace Nowo\SlackKitBundle\Health;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Connections\PrimaryReadReplicaConnection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
@@ -30,7 +31,8 @@ use function preg_match;
  * Connection (audit ZRB-H1): a dedicated session on the configured connection's database ({@see CredentialHealthConnection}),
  * so health writes never join, lock for or abort a transaction of the host. With an explicit `health.connection` (or
  * when no dedicated session can be built) the configured connection is shared: writes are skipped while it is inside a
- * transaction, and the report's read runs in a savepoint.
+ * transaction or does not commit by itself (`auto_commit: false`, a server session with `autocommit=0`), and the
+ * report's read runs in a savepoint.
  *
  * Writes (REQ-RUNTIME-003, MySQL / MariaDB rule): a plain non-locking `SELECT` of the row first; PHP decides whether a
  * write is due (the same outcome only when the stored one is a minute old, an outcome change always), so a throttled
@@ -314,22 +316,62 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
     private function writable(): ?Connection
     {
         $connection = $this->connections->get();
-        if ($this->connections->separateSession() === false) {
+        $separate   = $this->connections->separateSession();
+        if ($separate === false) {
             $this->refuseSameSession();
 
             return null;
         }
-        if ($connection->isTransactionActive()) {
-            // Once per process at notice (a configuration to fix), then at debug: never a log line per Slack call.
-            $this->logger->log(
-                $this->connections->firstSkip() ? LogLevel::NOTICE : LogLevel::DEBUG,
-                'Slack credential health outcome skipped: the health connection is inside a transaction (set health.connection to a connection the application does not wrap in transactions).',
-            );
+        if ($connection->isTransactionActive() || ($separate !== true && !$this->commitsByItself($connection))) {
+            $this->skip();
 
             return null;
         }
 
         return $connection;
+    }
+
+    /**
+     * Whether a write on a connection not confirmed to be another session than the host's would be committed at once
+     * and alone (1.14.3): DBAL in auto-commit mode, no transaction open in the server session (also one DBAL does not
+     * know of) and, on MySQL / MariaDB, its autocommit on. A dedicated session with autocommit off and certainly no
+     * transaction open is accepted: {@see self::autocommitting()} turns it on for each statement.
+     */
+    private function commitsByItself(Connection $connection): bool
+    {
+        if (!$connection->isAutoCommit()) {
+            return false;
+        }
+        $open = ServerSession::transactionOpen($connection);
+        if ($open === true) {
+            return false;
+        }
+
+        return !$connection->getDatabasePlatform() instanceof AbstractMySQLPlatform
+            || self::autocommit($connection)
+            || ($open === false && !$this->connections->isShared());
+    }
+
+    /**
+     * The server session's autocommit (MySQL / MariaDB); an unreadable value counts as on, the server's default.
+     */
+    private static function autocommit(Connection $connection): bool
+    {
+        $autocommit = $connection->fetchOne('SELECT @@SESSION.autocommit');
+
+        return !is_numeric($autocommit) || (int) $autocommit !== 0;
+    }
+
+    /**
+     * Logs a write skipped because it could join a transaction or stay uncommitted.
+     */
+    private function skip(): void
+    {
+        // Once per process at notice (a configuration to fix), then at debug: never a log line per Slack call.
+        $this->logger->log(
+            $this->connections->firstSkip() ? LogLevel::NOTICE : LogLevel::DEBUG,
+            'Slack credential health outcome skipped: the health connection is inside a transaction or does not commit by itself (set health.connection to a connection with autocommit on that the application does not wrap in transactions).',
+        );
     }
 
     /**
@@ -395,6 +437,15 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
 
             return null;
         }
+        if ($this->connections->isShared() && $connection instanceof PrimaryReadReplicaConnection) {
+            // The write goes to the primary: another session than the one checked before the read.
+            $connection->ensureConnectedToPrimary();
+            if (!$this->commitsByItself($connection)) {
+                $this->skip();
+
+                return null;
+            }
+        }
         $platform = $connection->getDatabasePlatform();
         if ($platform instanceof AbstractMySQLPlatform && !$this->connections->isShared()) {
             return $this->autocommitting($connection, static function (Connection $c) use ($write, $separate): int {
@@ -422,8 +473,9 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
      * Runs work on the dedicated session with its autocommit on (1.14.3). An init command of the host (PDO
      * `MYSQL_ATTR_INIT_COMMAND`, mysqli init) can turn it off on a MySQL / MariaDB server session, which DBAL's
      * auto-commit mode cannot see: writes would then never be committed, and a read would leave a snapshot open that
-     * later reads keep seeing. A session not confirmed to be another one than the host's gets its value back
-     * afterwards. Never touches a connection shared with the host.
+     * later reads keep seeing. In a session not confirmed to be another one than the host's, it is left alone unless
+     * certainly no transaction is open there (turning it on would commit it), and gets its value back afterwards. Never
+     * touches a connection shared with the host.
      *
      * @template T
      *
@@ -436,18 +488,21 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         if ($connection === $this->connections->configured() || !$connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
             return $work($connection);
         }
-        $autocommit = $connection->fetchOne('SELECT @@SESSION.autocommit');
-        if (!is_numeric($autocommit) || (int) $autocommit !== 0) {
+        if (self::autocommit($connection)) {
+            return $work($connection);
+        }
+        $separate = $this->connections->separateSession();
+        if ($separate !== true && ServerSession::transactionOpen($connection) !== false) {
             return $work($connection);
         }
         $connection->executeStatement('SET SESSION autocommit = 1');
-        if ($this->connections->separateSession() === true) {
+        if ($separate === true) {
             return $work($connection);
         }
         try {
             return $work($connection);
         } finally {
-            $connection->executeStatement('SET SESSION autocommit = 0');
+            self::restore($connection, 'SET SESSION autocommit = 0');
         }
     }
 
@@ -464,7 +519,17 @@ final readonly class DbalCredentialHealthStore implements CredentialHealthStoreI
         try {
             return $write($connection);
         } finally {
-            $connection->executeStatement('SET SESSION innodb_lock_wait_timeout = ' . (is_numeric($saved) ? (string) (int) $saved : 'DEFAULT'));
+            self::restore($connection, 'SET SESSION innodb_lock_wait_timeout = ' . (is_numeric($saved) ? (string) (int) $saved : 'DEFAULT'));
+        }
+    }
+
+    /**
+     * Gives a session its value back, unless the connection was lost (its session is gone; never reconnect for it).
+     */
+    private static function restore(Connection $connection, string $sql): void
+    {
+        if ($connection->isConnected()) {
+            $connection->executeStatement($sql);
         }
     }
 

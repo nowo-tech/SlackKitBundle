@@ -10,7 +10,7 @@ RUN apk add --no-cache \
     libpq-dev
 
 # pdo_mysql / pdo_pgsql: the credential-health table tests on MySQL, MariaDB and PostgreSQL (1.14)
-RUN docker-php-ext-install -j$(nproc) zip sodium pdo_mysql pdo_pgsql
+RUN docker-php-ext-install -j$(nproc) zip sodium pdo_mysql pdo_pgsql mysqli pgsql
 
 # PCOV for code coverage
 RUN apk add --no-cache $PHPIZE_DEPS \

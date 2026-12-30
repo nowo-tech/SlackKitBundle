@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Nowo\SlackKitBundle\Tests\Support;
 
+use Closure;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection as DriverConnection;
 use Doctrine\DBAL\Driver\Middleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractConnectionMiddleware;
 use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\Driver\Result;
+use Doctrine\DBAL\Driver\Statement;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\ServerVersionProvider;
@@ -30,6 +32,9 @@ final class FakePlatformMiddleware implements Middleware
 
     /** The MySQL server session's autocommit; a recorded `SET SESSION autocommit` changes it. */
     public int $autocommit = 1;
+
+    /** @var (Closure(string): void)|null called after each prepared statement is asked for */
+    public ?Closure $onSelect = null;
 
     public function __construct(public readonly AbstractPlatform $platform = new PostgreSQLPlatform())
     {
@@ -53,6 +58,15 @@ final class FakePlatformMiddleware implements Middleware
                     public function __construct(DriverConnection $connection, private readonly FakePlatformMiddleware $middleware)
                     {
                         parent::__construct($connection);
+                    }
+
+                    public function prepare(string $sql): Statement
+                    {
+                        if ($this->middleware->onSelect instanceof Closure) {
+                            ($this->middleware->onSelect)($sql);
+                        }
+
+                        return parent::prepare($sql);
                     }
 
                     public function query(string $sql): Result

@@ -87,10 +87,16 @@ All notable changes to this project are documented here. The format follows
   accepts that from one extension only (`merge() does not support merging autoconfiguration for the same
   class/interface`). A compiler pass now does it, and adds the tag only when it is missing. Autoconfigured reporters
   get the tag as before.
-- Credential health: on MySQL / MariaDB the outcomes are committed also when an init command of the application
-  (`SET autocommit=0`) turns the server session's autocommit off, and the report never reads an old snapshot.
+- Credential health: on MySQL / MariaDB the dedicated session commits the outcomes also when an init command of the
+  application (`SET autocommit=0`) turns the server session's autocommit off, and the report never reads an old
+  snapshot. An explicit `health.connection` with autocommit off is not written on (logged): no row lock stays behind.
 - Credential health: with a primary / replica connection the separate session is a plain connection to the primary, so
   an outcome is read where it is written, never on a replica that lags.
+- Credential health: the session check reads the session ids on the native connections and runs nothing through the
+  configured DBAL connection, whose state and errors stay the application's. An id that cannot be read counts as not
+  checked.
+- Credential health: a dedicated session that is not checked and has a transaction open is left alone; the outcome is
+  not written (logged).
 
 ## [1.14.2] - 2026-12-28
 

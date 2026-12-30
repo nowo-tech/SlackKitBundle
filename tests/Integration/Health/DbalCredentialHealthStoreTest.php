@@ -14,6 +14,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\MySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use Nowo\CredentialHealthContract\FailureCategory;
@@ -21,6 +22,7 @@ use Nowo\SlackKitBundle\Health\CredentialHealthConnection;
 use Nowo\SlackKitBundle\Health\CredentialHealthRow;
 use Nowo\SlackKitBundle\Health\DbalCredentialHealthStore;
 use Nowo\SlackKitBundle\Tests\Support\FakePlatformMiddleware;
+use Nowo\SlackKitBundle\Tests\Support\Health\SharedSessionMiddleware;
 use Nowo\SlackKitBundle\Tests\Support\HealthDatabase;
 use Nowo\SlackKitBundle\Tests\Support\RecordingLogger;
 use Nowo\SlackKitBundle\Tests\Support\SqlHookMiddleware;
@@ -35,6 +37,7 @@ use function array_filter;
 use function array_map;
 use function array_shift;
 use function array_values;
+use function count;
 use function iterator_to_array;
 use function microtime;
 use function str_starts_with;
@@ -364,7 +367,7 @@ final class DbalCredentialHealthStoreTest extends TestCase
 
         $configured = DriverManager::getConnection($params, $configuration);
         $configured->fetchOne('SELECT 1');
-        $dedicated = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true);
+        $dedicated = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, true, new RecordingLogger(), static fn (Connection $c): string => $c === $configured ? '1' : '2');
         $dedicated->recordSuccess(self::KEY, $this->at(0));
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
         self::assertSame(['SET SESSION innodb_lock_wait_timeout = 2', 'SET SESSION innodb_lock_wait_timeout = 2'], $fake->settings);
@@ -459,7 +462,7 @@ final class DbalCredentialHealthStoreTest extends TestCase
 
         $configured->fetchOne('SELECT 1');
         $dedicated->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(1));
-        self::assertTrue($dedicated->connections()->separateSession(), 'a separate session on every platform');
+        self::assertSame($this->onServer() ? true : null, $dedicated->connections()->separateSession(), 'a separate session on every server; SQLite has no session id');
         self::assertSame($mysql ? ['SET SESSION innodb_lock_wait_timeout = 2'] : [], $sets($sql));
         self::assertSame('invalid_auth', $this->row()->failureCode);
         $configured->close();
@@ -552,6 +555,93 @@ final class DbalCredentialHealthStoreTest extends TestCase
         self::assertCount(1, iterator_to_array($shared->rows(), false));
         self::assertSame([], $fake->settings, 'never on a connection shared with the host');
         $configured->close();
+    }
+
+    /**
+     * 1.14.3: a health connection that would keep the outcome uncommitted is not written on.
+     */
+    public function testAnExplicitConnectionThatDoesNotCommitByItselfIsSkipped(): void
+    {
+        [$configured, $fake] = $this->fakeMySql('slack-kit-health-explicit.sqlite');
+        $fake->autocommit    = 0;
+        $logger              = new RecordingLogger();
+        $shared              = new DbalCredentialHealthStore($configured, HealthDatabase::TABLE, false, $logger);
+        $shared->recordSuccess(self::KEY, $this->at(0));
+        $fake->autocommit = 1;
+        $configured->executeStatement('BEGIN');
+        $shared->recordSuccess(self::KEY, $this->at(0));
+        $configured->executeStatement('ROLLBACK');
+        // PDO's own SQLite flag follows an SQL BEGIN since PHP 8.4 only; a server's is read in HostSessionTest.
+        self::assertGreaterThanOrEqual(1, count($logger->records));
+        self::assertStringContainsString('does not commit by itself', $logger->records[0]['message']);
+        self::assertSame([], iterator_to_array($shared->rows(), false));
+        self::assertSame([], $fake->settings);
+        $configured->close();
+
+        $configuration = new Configuration();
+        $configuration->setAutoCommit(false);
+        $manual = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => sys_get_temp_dir() . '/slack-kit-health-explicit.sqlite'], $configuration);
+        $store  = new DbalCredentialHealthStore($manual, HealthDatabase::TABLE, false, $logger);
+        $store->recordSuccess(self::KEY, $this->at(0));
+        self::assertFalse($manual->isConnected(), 'auto_commit off: not even opened');
+    }
+
+    /**
+     * 1.14.3: the write of an explicit primary / replica connection goes to the primary, checked there again.
+     */
+    public function testAnExplicitPrimaryReplicaConnectionIsCheckedOnThePrimary(): void
+    {
+        $path     = sys_get_temp_dir() . '/slack-kit-health-explicit-primary.sqlite';
+        $setup    = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $path]);
+        $store    = HealthDatabase::reset($setup);
+        $explicit = DriverManager::getConnection(['wrapperClass' => PrimaryReadReplicaConnection::class, 'driver' => 'pdo_sqlite', 'primary' => ['path' => $path], 'replica' => [['path' => $path]]]);
+        $health   = new DbalCredentialHealthStore($explicit, HealthDatabase::TABLE);
+        $health->recordFailure(self::KEY, FailureCategory::Auth, '2xx', 'invalid_auth', $this->at(0));
+        self::assertSame('invalid_auth', $this->rowOf($store)->failureCode);
+        $explicit->close();
+        $setup->close();
+
+        $fake          = new FakePlatformMiddleware(new MySQLPlatform());
+        $configuration = new Configuration();
+        $configuration->setMiddlewares([$fake]);
+        $explicit       = DriverManager::getConnection(['wrapperClass' => PrimaryReadReplicaConnection::class, 'driver' => 'pdo_sqlite', 'primary' => ['path' => $path], 'replica' => [['path' => $path]]], $configuration);
+        $logger         = new RecordingLogger();
+        $fake->onSelect = static function (string $sql) use ($fake): void {
+            // The replica's session commits, the primary's does not.
+            if (str_starts_with($sql, 'SELECT credential_key')) {
+                $fake->autocommit = 0;
+            }
+        };
+        (new DbalCredentialHealthStore($explicit, HealthDatabase::TABLE, false, $logger))->recordSuccess(self::KEY, $this->at(1));
+        self::assertCount(1, $logger->records);
+        $explicit->close();
+    }
+
+    /**
+     * 1.14.3: a dedicated connection that a driver layer opens on a session with a transaction in progress.
+     */
+    public function testATransactionOpenInAnUncheckedSessionIsLeftAlone(): void
+    {
+        $path             = sys_get_temp_dir() . '/slack-kit-health-shared-session.sqlite';
+        $setup            = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $path]);
+        $store            = HealthDatabase::reset($setup);
+        $fake             = new FakePlatformMiddleware(new MySQLPlatform());
+        $fake->autocommit = 0;
+        $configuration    = new Configuration();
+        $configuration->setMiddlewares([$fake, new SharedSessionMiddleware()]);
+        $owner = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $path], $configuration);
+        $owner->beginTransaction();
+        $logger    = new RecordingLogger();
+        $dedicated = new DbalCredentialHealthStore(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'path' => $path], $configuration), HealthDatabase::TABLE, true, $logger);
+        $dedicated->recordSuccess(self::KEY, $this->at(0));
+
+        self::assertCount(1, $logger->records);
+        self::assertSame([], iterator_to_array($dedicated->rows(), false), 'a report read leaves the setting alone too');
+        self::assertSame([], $fake->settings);
+        $owner->rollBack();
+        self::assertSame([], iterator_to_array($store->rows(), false));
+        $owner->close();
+        $setup->close();
     }
 
     public function testTheDedicatedParametersAreThoseOfThePrimary(): void
@@ -696,6 +786,11 @@ final class DbalCredentialHealthStoreTest extends TestCase
             $holder->close();
         }
         self::assertSame($before, (string) $dedicated->connections()->get()->fetchOne('SELECT @@SESSION.innodb_lock_wait_timeout'), 'restored after the failed write');
+    }
+
+    private function onServer(): bool
+    {
+        return !$this->connection->getDatabasePlatform() instanceof SQLitePlatform;
     }
 
     /**
