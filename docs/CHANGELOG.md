@@ -91,6 +91,7 @@ All notable changes to this project are documented here. The format follows
 - Functional test of that recipe (shown and saved under its own key, permission of the attached section, environment
   lock), skipped below instance-settings 1.28. The development lock moves to instance-settings 1.28.0; `require-dev`
   and `conflict` are unchanged.
+- The replay guard test no longer builds an empty `CombinedStore`, which Symfony 7.4.28, 8.1.16 and 8.2.3 refuse.
 
 ## [1.14.3] - 2026-12-30
 

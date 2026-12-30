@@ -22,6 +22,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionProperty;
 use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
@@ -99,7 +100,10 @@ final class IngressPiecesTest extends TestCase
         $pdo = new PdoStore('sqlite:/var/lock/slack.db');
         self::assertTrue(ReplayGuard::isSharedStore(new CombinedStore([$pdo, $pdo], new UnanimousStrategy())));
         self::assertFalse(ReplayGuard::isSharedStore(new CombinedStore([$pdo, $store], new UnanimousStrategy())), 'a local member');
-        self::assertFalse(ReplayGuard::isSharedStore(new CombinedStore([], new UnanimousStrategy())));
+        // The constructor refuses an empty list since Symfony 7.4.28 / 8.1.16 / 8.2.3; the guard still answers false.
+        $empty = (new ReflectionClass(CombinedStore::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty(CombinedStore::class, 'stores'))->setValue($empty, []);
+        self::assertFalse(ReplayGuard::isSharedStore($empty));
         self::assertFalse(ReplayGuard::isSharedStore(new PostgreSqlStore('pgsql:host=db.example.test')), 'session-scoped advisory locks (FSD-L1)');
 
         foreach (['redis://r.example.test', 'rediss://r', 'memcached://m', 'mongodb://m/db?collection=l', 'pgsql:host=db', 'mysql://u@db/x', 'postgresql://u@db/x', 'sqlite:/var/x.db', 'dynamodb://default/lock'] as $dsn) {
