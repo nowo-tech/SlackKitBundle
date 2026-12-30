@@ -81,6 +81,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- How a host application adds its own fields to the Slack settings page with InstanceSettings 1.28
+  `attached_sections` ([USAGE.md](USAGE.md#your-own-fields-on-the-slack-settings-page-instancesettings-128)).
+
+### Tests
+
+- Functional test of that recipe (shown and saved under its own key, permission of the attached section, environment
+  lock), skipped below instance-settings 1.28. The development lock moves to instance-settings 1.28.0; `require-dev`
+  and `conflict` are unchanged.
+
 ## [1.14.3] - 2026-12-30
 
 ### Fixed

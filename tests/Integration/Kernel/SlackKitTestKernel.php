@@ -142,6 +142,7 @@ final class SlackKitTestKernel extends Kernel
             'providers'        => ['memory' => ['memory' => ['users' => [
                 'admin'  => ['password' => 'admin', 'roles' => ['ROLE_ADMIN']],
                 'viewer' => ['password' => 'viewer', 'roles' => ['ROLE_USER']],
+                'owner'  => ['password' => 'owner', 'roles' => ['ROLE_ADMIN', 'ROLE_SUPER_ADMIN']],
             ]]]],
             'firewalls' => [
                 'slack' => ['pattern' => '^/slack/(interactions|events)', 'security' => false],

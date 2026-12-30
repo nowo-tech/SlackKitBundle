@@ -24,6 +24,7 @@
 - [Identities per workspace and linking from a click (1.4)](#identities-per-workspace-and-linking-from-a-click-14)
 - [Settings section and Test connection](#settings-section-and-test-connection)
   - [A host store with the settings section (1.8)](#a-host-store-with-the-settings-section-18)
+  - [Your own fields on the Slack settings page (InstanceSettings 1.28)](#your-own-fields-on-the-slack-settings-page-instancesettings-128)
 - [Installation stores](#installation-stores)
   - [Testing your installation store](#testing-your-installation-store)
 - [Several workspaces (1.3)](#several-workspaces-13)
@@ -741,6 +742,103 @@ final readonly class SlackInstallationStore implements SlackInstallationStoreInt
 - "Add to Slack" of the default app into the workspace of the default installation is **refused**
   (`install.refused.default_installation`): the grant would be shadowed by the section. Remove the section's bot token
   first (then `handles()` no longer claims the workspace and the grant goes to your storage), or install another app.
+
+### Your own fields on the Slack settings page (InstanceSettings 1.28)
+
+A host application can show and save its own settings inside the Slack page with InstanceSettings
+`attached_sections`. SlackKit needs no code and no option for it. **This recipe, and only this, needs
+`nowo-tech/instance-settings-bundle` 1.28 or later** (`composer require nowo-tech/instance-settings-bundle:^1.28`);
+SlackKit itself keeps its lower minimum.
+
+The example adds the key `slack_import.app_mode` (internal or distributed Slack app), which the environment variable
+`SLACK_APP_MODE` can lock.
+
+**1. Write a settings section** with the field and, optionally, its environment lock:
+
+```php
+// src/Settings/SlackImportSettingsSection.php
+use Nowo\InstanceSettingsBundle\Section\AbstractSettingsSection;
+use Nowo\InstanceSettingsBundle\Section\SettingFallback;
+use Nowo\InstanceSettingsBundle\Section\SettingField;
+use Nowo\InstanceSettingsBundle\Section\SettingsSectionEnvLocksInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+final class SlackImportSettingsSection extends AbstractSettingsSection implements SettingsSectionEnvLocksInterface
+{
+    public function __construct(
+        #[Autowire('%env(default::SLACK_APP_MODE)%')]
+        private readonly ?string $envAppMode = null,
+    ) {
+    }
+
+    public function getName(): string
+    {
+        return 'slack_import';
+    }
+
+    public function getFields(): iterable
+    {
+        yield SettingField::choice('app_mode', [
+            'settings.slack_import.internal'    => 'internal',
+            'settings.slack_import.distributed' => 'distributed',
+        ], 'internal', 'settings.slack_import.app_mode', required: true);
+    }
+
+    public function getEnvLocks(): iterable
+    {
+        yield SettingFallback::locked('app_mode', $this->envAppMode, 'SLACK_APP_MODE');
+    }
+}
+```
+
+With the default service configuration (`autowire` and `autoconfigure`) nothing else registers it. The title of the
+group is `slack_import.label`, and labels use the `messages` domain (override `getTranslationDomain()` to change it).
+
+**2. Attach it to the Slack section and give it a permission:**
+
+```yaml
+# config/packages/nowo_instance_settings.yaml
+nowo_instance_settings:
+    attached_sections:
+        slack: [slack_import]          # the key is the Slack section name, see below
+    security:
+        area_roles:
+            slack: [ROLE_ADMIN]
+            slack_import: [ROLE_SUPER_ADMIN]
+            _portability: [ROLE_SUPER_ADMIN]   # required once area_roles has any section
+```
+
+- **Section name.** Attach to the name SlackKit resolves, not blindly to `slack`: it is
+  `nowo_slack_kit.credentials.settings_section` when `credentials.store` is `instance_settings` and you set a name
+  (then `chat: [slack_import]`, and the same key in `area_roles`); with a host store and `settings_section: true` it is
+  always `slack`. Without a Slack settings section (memory store, or a host store without `settings_section: true`)
+  there is nothing to attach to, and InstanceSettings refuses the unknown host name when it loads the sections.
+- **Permission.** The attached section has its own area. A user who may open the Slack page but not `slack_import`
+  sees the page without your fields and can still save the Slack ones; a submission that carries your fields anyway is
+  refused (422) and nothing is saved, the Slack fields included. A user who may open `slack_import` but not the Slack
+  section does not get the Slack page.
+- **Always list `slack_import` in `area_roles` when its access must be restricted.** A section without an entry falls
+  back to `security.access_roles`, not to the roles of the Slack section.
+- **`_portability`.** InstanceSettings refuses to build when `area_roles` restricts a section and has no
+  `_portability` entry (the import / export page), unless `portability.web_ui` is `false`. Keep your existing entry if
+  you have one.
+
+**3. Read the value** under your own key (no SlackKit prefix):
+
+```php
+$mode = $settings->getString('slack_import.app_mode');   // InstanceSettingsInterface
+```
+
+**Environment lock.** With `SLACK_APP_MODE=distributed` the row is shown disabled with "Set by SLACK_APP_MODE in the
+server environment: change it there.", the environment value is what you read, a value posted for the row is ignored
+and `save()` refuses any other value. Unset or empty, the row is editable.
+
+**No secrets.** An attached section can only have plain fields: InstanceSettings refuses a secret, image or colour
+field in it. It does offer encrypted secrets (`SettingField::secret()`), so put a secret in a section of its own that
+is **not** attached, with its own page. Never keep a secret in a plain field.
+
+The rest (one host per attached section, no chaining, a custom `InstanceSettingsInterface` or section template) is in
+InstanceSettings' `docs/USAGE.md`, "Attached sections (1.28)".
 
 ## Installation stores
 
