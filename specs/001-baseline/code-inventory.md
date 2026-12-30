@@ -35,7 +35,7 @@
 | `src/Api/SlackMessage.php` | Web API client | FR-API-001 |
 | `src/Api/SlackRateLimitedException.php` | Web API client | FR-API-001 |
 | `src/Api/SlackScopeException.php` | Web API client | FR-API-001 |
-| `src/Api/SlackChannel.php` | Web API client: a channel the bot can see (`id`, `name`, `isPrivate`, `isMember`; 1.9, Beacon spec 275) | FR-API-005 |
+| `src/Api/SlackChannel.php` | Web API client: a channel the bot can see (`id`, `name`, `isPrivate`, `isMember`; 1.9, host application spec 275) | FR-API-005 |
 | `src/Api/SlackChannelListerInterface.php` | Web API client: `conversations.list`, one page (1.9), implemented by `SlackApiClient` | FR-API-005 |
 | `src/Api/SlackChannelPage.php` | Web API client: one page of channels and the next cursor (1.9) | FR-API-005 |
 | `src/Channel/SlackChannelDirectory.php` | Web API client: channel picker of a bound workspace — binding check, pagination cap, cache per (scope, workspace) (1.9) | FR-API-005 |

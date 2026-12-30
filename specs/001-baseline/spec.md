@@ -3,7 +3,7 @@
 **Feature Branch**: `001-baseline`
 **Created**: 2026-11-05
 **Status**: Baseline (documents the whole product at 1.0.0)
-**Input**: Contract v1.1 (`SlackKitBundle 1.0.0 … Contract v1.1 for symfony-beacon`), extraction of an in-app Slack
+**Input**: Contract v1.1 (`SlackKitBundle 1.0.0 … Contract v1.1 for the host application`), extraction of an in-app Slack
 integration (Web API client, signature verifier, interactions handler, account linker, settings section) into a
 reusable kit on top of InstanceSettingsBundle, UiKit and FormKit.
 
@@ -68,7 +68,7 @@ the click by `U00000001` verifies the link and replaces the message with *Linked
 
 - A verified link is never taken (`IN_USE`); an unverified one yields after `claim_ttl` or to a proven e-mail claim
   (`SlackLinkReleasedEvent`).
-- A confirmation whose `c` differs from the current claim is refused; a value without `c` (Beacon 1.122.1 interim
+- A confirmation whose `c` differs from the current claim is refused; a value without `c` (the host application 1.122.1 interim
   format) only while `interactions.legacy_until` is in the future; a nonce `n` is optional and ignored.
 - Claim, e-mail lookup, confirmation per account and per target are rate limited; a refusal sends nothing.
 
@@ -79,7 +79,7 @@ the click by `U00000001` verifies the link and replaces the message with *Linked
 empty, the workspace name is stored (read-only `team_name`, 1.8) on every success and returned as `teamName`, and
 the token is never rendered back.
 
-**Given** a host installation store and `credentials.settings_section: true` (1.8, Beacon spec 237 T001), **then** the
+**Given** a host installation store and `credentials.settings_section: true` (1.8, host application spec 237 T001), **then** the
 same section and *Test connection* stay registered as the host store's default installation, read through
 `SlackSettingsSectionInstallation`; uninstalling or revoking that installation never clears the section (refused and
 logged without secrets); the option is off by default, refused with the `instance_settings` and `memory` stores, and
@@ -100,7 +100,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-DI-003 | Route loader `nowo_slack_kit` for ingress, *Test connection* and account routes |
 | FR-API-001 | Web API client rules of contract §4 |
 | FR-API-004 | `IncomingWebhookClientInterface` (1.7.0, REQ-ARCH-001): the port of the incoming-webhook poster (`https://hooks.slack.com/services/…` only); the final `IncomingWebhookClient` is its default implementation and hosts type-hint the interface so they can substitute a test double |
-| FR-API-005 | Channel picker of a bound workspace (1.9, Beacon spec 275): `SlackChannelListerInterface::listChannels()` (`conversations.list`, public + private the bot is in, archived excluded) and `SlackChannelDirectoryInterface::postableChannels()` (binding check `not_bound` before any call, page cap, cache per owner scope and workspace with refresh / forget, no token in logs or cache) |
+| FR-API-005 | Channel picker of a bound workspace (1.9, host application spec 275): `SlackChannelListerInterface::listChannels()` (`conversations.list`, public + private the bot is in, archived excluded) and `SlackChannelDirectoryInterface::postableChannels()` (binding check `not_bound` before any call, page cap, cache per owner scope and workspace with refresh / forget, no token in logs or cache) |
 | FR-API-002 | Validated Slack id value objects (`U/W`, `T/E`, `C/D/G`) |
 | FR-API-003 | Rate-limit memory and the opt-in Messenger retry middleware |
 | FR-SEC-001 | `SlackSecret` value objects and `SecretRedactor` (contract §7.3, §12) |
@@ -110,7 +110,7 @@ shared lock store (a local store fails the build outside debug and test).
 | FR-INT-001 | `nsk1` codec, legacy policy, router, actor resolver, replies (contract §6) |
 | FR-LINK-001 | Linking state machine, limiters and the confirm handler (contract §8) |
 | FR-BK-001 | Block Kit builder and mrkdwn escaping (contract §9) |
-| FR-BK-002 | `static_select` menus (1.9, Beacon spec 275): `Blocks::staticSelect()` / `Blocks::option()` with `nsk1` option values (≤ 150 characters, ≤ 100 options); `selected_option.value` verified and routed like a button value, never as a legacy value |
+| FR-BK-002 | `static_select` menus (1.9, host application spec 275): `Blocks::staticSelect()` / `Blocks::option()` with `nsk1` option values (≤ 150 characters, ≤ 100 options); `selected_option.value` verified and routed like a button value, never as a legacy value |
 | FR-EVT-001 | Events of contract §13, none carrying a secret |
 | FR-NOT-001 | Optional Notifier chat transport (contract §11) |
 | FR-UI-001 | Account link and *Test connection* controllers (POST + CSRF) |
@@ -147,5 +147,5 @@ Areas introduced by releases after the baseline review; each requirement names t
 
 - **SC-001** 100 % of production files mapped: **171/171** rows in [`code-inventory.md`](code-inventory.md) (`git ls-files src | wc -l`, 2026-12-30, v1.14.3).
 - PHPUnit line coverage 100 % (gate 100 %), PHPStan level 8 with empty `ignoreErrors`, igor clean, Rector clean.
-- The §6.5.9 vectors match Beacon 1.122.1 byte for byte.
+- The §6.5.9 vectors match the host application 1.122.1 byte for byte.
 - The demo (FrankenPHP worker, fake Slack) passes the Playwright happy path.

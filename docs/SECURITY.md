@@ -269,7 +269,7 @@ Slack credentials: the signing secret and bot token keep their existing encrypte
 
 ### App credentials in the Slack settings section (1.13)
 
-Owner decision (via Symfony Beacon, 2026-12-27): the default app's `app_id`, `client_id` and `client_secret` may be
+Owner decision (via the host application, 2026-12-27): the default app's `app_id`, `client_id` and `client_secret` may be
 stored in the Slack settings section, with the configuration as a fallback **as a unit**
 ([CONFIGURATION](CONFIGURATION.md#app-credentials-in-the-slack-settings-section-113)). Controls:
 
@@ -391,7 +391,7 @@ public inside the workspace, or limit the excerpt.
   only as good as its source: the bound team must be **host-verified** (`auth.test` with the destination's own bot
   token, OAuth, or an operator) and never a value typed or chosen by whoever holds or pasted the destination secret,
   otherwise that person picks the workspace and the actor spoofing of FS-M1 returns.
-- **Link confirmations without `c` (interim decision, aligned with symfony-beacon 1.122.1).** Beacon has no nonce
+- **Link confirmations without `c` (interim decision, aligned with the host application 1.122.1).** the host application has no nonce
   store, so its 1.122.1 confirmation buttons carry `{acc, uid}` without a nonce `n` and without `c`. The bundle
   accepts such signed values only while `legacy_until` is set and in the future. During that window a `c`-less value
   is **not bound to one claim**: until its `exp` (`confirmation_ttl`, 24 h), a button from an earlier claim of the

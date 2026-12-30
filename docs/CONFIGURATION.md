@@ -240,7 +240,7 @@ named app.
 
 ### App credentials in the Slack settings section (1.13)
 
-Owner decision (via Symfony Beacon, 2026-12-27): the Slack app credentials live in the database. The Slack settings
+Owner decision (via the host application, 2026-12-27): the Slack app credentials live in the database. The Slack settings
 section (`slack`, or the `credentials.settings_section` name; present with the `instance_settings` store or with a
 host store and `settings_section: true`) has three more fields for the **default app**:
 
@@ -523,7 +523,7 @@ nowo_slack_kit:
 ### Link confirmations without c
 
 Signed confirmation values carry `{acc, c, uid}`; `c` (the claim time) binds the button to one claim. A signed
-confirmation **without** `c` (the interim format `{acc, uid}` of symfony-beacon 1.122.1, which has no nonce store) is
+confirmation **without** `c` (the interim format `{acc, uid}` of the host application 1.122.1, which has no nonce store) is
 accepted only while `legacy_until` is set and in the future, whatever `legacy_value_key` says. See the replay window
 in [SECURITY.md](SECURITY.md#residual-risks).
 

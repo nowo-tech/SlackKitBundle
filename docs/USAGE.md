@@ -128,7 +128,7 @@ sends `thread_ts` or unfurl flags, so an edit does not move a message.
 ### Channel picker of a bound workspace (1.9)
 
 With `installations.binding_store` configured, `SlackChannelDirectoryInterface` lists the channels a bound workspace's
-bot can post to, for a channel picker (Symfony Beacon spec 275):
+bot can post to, for a channel picker (host application spec 275):
 
 ```php
 use Nowo\SlackKitBundle\Api\SlackChannel;
@@ -232,7 +232,7 @@ $value = $codec->sign('acme.task.done', ['t' => '42'], null, 3600);             
 `Blocks::staticSelect()` builds a `static_select` whose options carry `nsk1` values signed for the **select's**
 `action_id`. A choice reaches the handler of that `action_id` exactly like a button click: same signature checks, same
 actor resolution, `SlackInteraction::$data` holds the picked option's data, and the handler checks permission on the
-actor. An *Assign* dropdown (Symfony Beacon spec 275):
+actor. An *Assign* dropdown (host application spec 275):
 
 ```php
 use Nowo\SlackKitBundle\BlockKit\Blocks;

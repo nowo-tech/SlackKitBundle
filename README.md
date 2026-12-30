@@ -27,7 +27,7 @@ per-request buffer (deferred Slack answers) is flushed on `kernel.terminate` and
 - [Quick start](#quick-start)
 - [Requirements](#requirements)
 - [Configuration](#configuration)
-- [Interim decisions shared with symfony-beacon](#interim-decisions-shared-with-symfony-beacon)
+- [Interim decisions shared with the host application](#interim-decisions-shared-with-the-host-application)
 - [Demo](#demo)
 - [Development](#development)
 - [Documentation](#documentation)
@@ -53,7 +53,7 @@ per-request buffer (deferred Slack answers) is flushed on `kernel.terminate` and
   length-limited and escaped so a page title cannot produce `<!channel>` or links.
 - ✅ **`nsk1` button values** — `nsk1.<payload>.<mac>`: canonical JSON, HKDF-SHA256 key from `kernel.secret`, 128-bit
   MAC bound to the `action_id`, expiry, optional workspace, verify-only keys after a secret rotation. Byte-compatible
-  with symfony-beacon 1.122.1 (the contract's three test vectors are in the test suite).
+  with the host application 1.122.1 (the contract's three test vectors are in the test suite).
 - ✅ **Interactions router** — `#[AsSlackActionHandler(action: 'acme.issue.resolve')]` services; handlers get a
   verified `SlackInteraction` with a resolved `SlackActor` or none; ephemeral answers and message replacement run
   after the response.
@@ -196,11 +196,11 @@ nowo_slack_kit:
         account_resolver: App\Slack\CurrentUserAccountResolver
 ```
 
-## Interim decisions shared with symfony-beacon
+## Interim decisions shared with the host application
 
-These match symfony-beacon 1.122.1, so its adoption of the bundle changes nothing for buttons already posted:
+These match the host application 1.122.1, so its adoption of the bundle changes nothing for buttons already posted:
 
-1. **Link-confirm values may omit the nonce `n`** (Beacon has no nonce store). The bundle binds each confirmation to
+1. **Link-confirm values may omit the nonce `n`** (the host application has no nonce store). The bundle binds each confirmation to
    the claim with `c` (claim time). Signed confirmations without `c` are accepted only while
    `interactions.legacy_until` is in the future; that leaves a bounded replay window (same account, same Slack id,
    at most 24 h) described in [docs/SECURITY.md](docs/SECURITY.md#residual-risks).
